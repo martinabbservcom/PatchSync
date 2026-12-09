@@ -1,14 +1,16 @@
-<Window x:Class="PatchSync.HelpWindow"
+﻿<Window x:Class="PatchSync.HelpWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PatchSync Help - ClamAV on the Sheep Dip PC" Height="760" Width="860"
-        WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="13">
+        WindowStartupLocation="CenterOwner" FontFamily="Segoe UI" FontSize="13"
+        Icon="logo.ico" Background="{DynamicResource BodyBackground}" Foreground="{DynamicResource TextBrush}">
     <DockPanel Margin="12">
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
             <Button Content="Save sheep-dip scripts..." Padding="14,6" Margin="0,0,8,0" Click="SaveKit_Click"
                     ToolTip="Writes Install-SheepDip.ps1, Scan-File.ps1, Update-ClamDB.ps1 and these instructions to a folder"/>
             <Button Content="Close" Padding="18,6" IsCancel="True" IsDefault="True" Click="Close_Click"/>
         </StackPanel>
-        <FlowDocumentScrollViewer x:Name="Viewer" VerticalScrollBarVisibility="Auto" IsToolBarVisible="False"/>
+        <FlowDocumentScrollViewer x:Name="Viewer" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource TextBrush}" VerticalScrollBarVisibility="Auto" IsToolBarVisible="False"/>
     </DockPanel>
 </Window>
+

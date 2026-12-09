@@ -34,12 +34,23 @@ public sealed class DirectClient
         return name;
     }
 
+    public Task<string> GetStringAsync(string url, CancellationToken ct = default) => Http.GetStringAsync(url, ct);
+
+    // A link that answers with a web page (login wall, mirror picker) is not a file.
+    static void RequireFile(HttpResponseMessage r, string fileName)
+    {
+        if (r.Content.Headers.ContentType?.MediaType == "text/html" && !fileName.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"The link returned a web page, not a file ({r.RequestMessage?.RequestUri?.Host}).");
+    }
+
     // GET with headers-only: works on servers that reject HEAD, and the body is never read.
     public async Task<ProbeResult> ProbeAsync(string url, CancellationToken ct = default)
     {
         using var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
         r.EnsureSuccessStatusCode();
-        return new ProbeResult(FileNameOf(r), StampOf(r), r.Content.Headers.ContentLength ?? 0);
+        var name = FileNameOf(r);
+        RequireFile(r, name);
+        return new ProbeResult(name, StampOf(r), r.Content.Headers.ContentLength ?? 0);
     }
 
     /// <summary>Downloads into <paramref name="dir"/> under the server's file name; returns result and final path.</summary>
@@ -48,6 +59,7 @@ public sealed class DirectClient
         using var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
         r.EnsureSuccessStatusCode();
         var info = new ProbeResult(FileNameOf(r), StampOf(r), r.Content.Headers.ContentLength ?? 0);
+        RequireFile(r, info.FileName);
         Directory.CreateDirectory(dir);
         var dest = Path.Combine(dir, info.FileName);
         var part = dest + ".part";

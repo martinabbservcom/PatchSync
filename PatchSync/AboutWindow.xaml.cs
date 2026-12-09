@@ -33,7 +33,9 @@ public partial class AboutWindow : Window
     public AboutWindow()
     {
         InitializeComponent();
-        TitleText.Text = $"PatchSync  v{Updater.Current}";
+        SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(this);
+        TitleText.Text = Branding.Custom ? $"{Branding.ProductName}  v{Updater.Current}  (built on PatchSync)" : $"PatchSync  v{Updater.Current}";
+        if (Branding.Custom && Branding.Logo is not null) Icon = Branding.Logo;
         LicenseText.Text = LicenseBody;
     }
 

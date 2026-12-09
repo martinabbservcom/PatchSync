@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Media;
@@ -12,6 +12,7 @@ public partial class HelpWindow : Window
     public HelpWindow()
     {
         InitializeComponent();
+        SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(this);
         Viewer.Document = Render(ReadResource("Instructions.md"));
     }
 
@@ -29,7 +30,6 @@ public partial class HelpWindow : Window
     {
         var doc = new FlowDocument { FontFamily = new FontFamily("Segoe UI"), FontSize = 13, PagePadding = new Thickness(8), ColumnWidth = 9999 };
         var mono = new FontFamily("Consolas");
-        var codeBg = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2));
         Paragraph? code = null;
 
         void FlushCode() { if (code is not null) { doc.Blocks.Add(code); code = null; } }
@@ -39,7 +39,8 @@ public partial class HelpWindow : Window
             var indent = raw.Length - raw.TrimStart(' ').Length;
             if (raw.Trim().Length > 0 && indent >= 4)
             {
-                code ??= new Paragraph { FontFamily = mono, FontSize = 12, Background = codeBg, Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(18, 2, 0, 6) };
+                code ??= new Paragraph { FontFamily = mono, FontSize = 12, Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(18, 2, 0, 6) };
+                code.SetResourceReference(TextElement.BackgroundProperty, "CodeBackground");   // follows the theme
                 if (code.Inlines.Count > 0) code.Inlines.Add(new LineBreak());
                 code.Inlines.Add(new Run(raw.Substring(Math.Min(indent, indent >= 8 ? 8 : 4))));
                 continue;
@@ -79,3 +80,4 @@ public partial class HelpWindow : Window
 
     void Close_Click(object sender, RoutedEventArgs e) => Close();
 }
+

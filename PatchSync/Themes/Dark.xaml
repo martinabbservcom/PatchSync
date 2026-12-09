@@ -1,0 +1,38 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Dark theme, palette from abbserv.com (navy #0a0f1a, panel #111a2b, line #1c2a42, text #cfe3ff, muted #7f93b3) -->
+    <LinearGradientBrush x:Key="BodyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#0b1220" Offset="0"/>
+        <GradientStop Color="#0a0f1a" Offset="1"/>
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="CardBackground" Color="#111a2b"/>
+    <SolidColorBrush x:Key="CardBorderBrush" Color="#1c2a42"/>
+    <SolidColorBrush x:Key="TextBrush" Color="#cfe3ff"/>
+    <SolidColorBrush x:Key="MutedTextBrush" Color="#7f93b3"/>
+    <SolidColorBrush x:Key="FieldBackground" Color="#0d1524"/>
+    <SolidColorBrush x:Key="FieldBorderBrush" Color="#2a3b5c"/>
+    <SolidColorBrush x:Key="GridRowBackground" Color="#111a2b"/>
+    <SolidColorBrush x:Key="GridAltRowBackground" Color="#0f1726"/>
+    <SolidColorBrush x:Key="GridLineBrush" Color="#1c2a42"/>
+    <SolidColorBrush x:Key="CodeBackground" Color="#0d1524"/>
+    <SolidColorBrush x:Key="ButtonBorderBrush" Color="#3A4D6E"/>
+    <SolidColorBrush x:Key="ButtonForeground" Color="#cfe3ff"/>
+    <LinearGradientBrush x:Key="ButtonBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#2A3A58" Offset="0"/>
+        <GradientStop Color="#18253d" Offset="1"/>
+    </LinearGradientBrush>
+
+    <SolidColorBrush x:Key="ScrollTrackBrush" Color="#0d1524"/>
+    <SolidColorBrush x:Key="ScrollThumbBrush" Color="#3A4D6E"/>
+
+    <!-- Selection and default control colours (drop-downs, text boxes) -->
+    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#1d3a63"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#18304f"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#cfe3ff"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#cfe3ff"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}" Color="#0d1524"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#cfe3ff"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#16233b"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.ControlTextBrushKey}" Color="#cfe3ff"/>
+</ResourceDictionary>
+

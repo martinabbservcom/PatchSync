@@ -38,6 +38,8 @@ public sealed class MainViewModel : Observable
     ReleaseInfo? _release; string _updateText = ""; bool _updateAvailable;
     public string UpdateText { get => _updateText; private set => Set(ref _updateText, value); }
     public bool UpdateAvailable { get => _updateAvailable; private set => Set(ref _updateAvailable, value); }
+    public string ThemeButtonText => ThemeManager.IsDark ? "Light mode" : "Dark mode";
+    public ICommand ToggleThemeCommand { get; }
     public ICommand CheckAppUpdateCommand { get; }
     public ICommand InstallUpdateCommand { get; }
 
@@ -108,8 +110,22 @@ public sealed class MainViewModel : Observable
     public ICommand AddCommand { get; }
     public ICommand RemoveCommand { get; }
     public ICommand OpenRepoCommand { get; }
+    public ICommand VerifyHashCommand { get; }
 
-    public PatchRow? SelectedRow { get; set; }
+    PatchRow? _selectedRow; int _bottomTab;
+    public PatchRow? SelectedRow
+    {
+        get => _selectedRow;
+        set
+        {
+            if (!Set(ref _selectedRow, value)) return;
+            Raise(nameof(HasSelection));
+            if (value is not null) BottomTab = 0;      // show the details form when a package is picked
+        }
+    }
+    public bool HasSelection => _selectedRow is not null;
+    /// <summary>0 = Package details, 1 = Log.</summary>
+    public int BottomTab { get => _bottomTab; set => Set(ref _bottomTab, value); }
 
     AsyncCommand Cmd(Func<Task> run, bool needsIdle = true)
     {
@@ -126,9 +142,11 @@ public sealed class MainViewModel : Observable
 
         var today = DateTime.Today;
         Month = PatchTuesday.CycleMonth(today);
+        foreach (var r in Rows) _service.LoadIntegrity(r, Month);
         var next = PatchTuesday.Next(today);
         NextText = $"Cycle {Month}   |   Next Patch Tuesday: {next:dddd d MMMM yyyy} ({(next - today).Days} days)";
 
+        ToggleThemeCommand = Cmd(() => { ThemeManager.Toggle(); Raise(nameof(ThemeButtonText)); return Task.CompletedTask; }, needsIdle: false);
         CheckAppUpdateCommand = Cmd(() => CheckAppUpdate(false));
         InstallUpdateCommand = Cmd(InstallUpdate);
         _ = CheckAppUpdate(silent: true);
@@ -139,6 +157,14 @@ public sealed class MainViewModel : Observable
         SaveCommand = Cmd(() => { Save(); return Task.CompletedTask; });
         AddCommand = Cmd(() => { Rows.Add(new PatchRow { Name = "New-Package", Query = "{YYYY-MM} ", Exclude = "Preview|Dynamic" }); return Task.CompletedTask; });
         RemoveCommand = Cmd(() => { if (SelectedRow is not null) Rows.Remove(SelectedRow); return Task.CompletedTask; });
+        VerifyHashCommand = Cmd(async () =>
+        {
+            if (SelectedRow is null) return;
+            IsBusy = true;
+            try { await _service.VerifyStoredAsync(SelectedRow, Month); }
+            catch (Exception ex) { Append("Verify failed: " + ex.Message); }
+            finally { IsBusy = false; }
+        });
         OpenRepoCommand = Cmd(() => { Directory.CreateDirectory(RepositoryPath); Process.Start("explorer.exe", RepositoryPath); return Task.CompletedTask; }, needsIdle: false);
     }
 
@@ -147,6 +173,7 @@ public sealed class MainViewModel : Observable
 
     async Task Run(Func<Task> work)
     {
+        BottomTab = 1;      // show the log while something is running
         IsBusy = true;
         try { await work(); }
         catch (Exception ex) { Append("Error: " + ex.Message); }
@@ -172,7 +199,7 @@ public sealed class MainViewModel : Observable
         try
         {
             var src = string.IsNullOrWhiteSpace(_config.PdqSourcePath) ? RepositoryPath : _config.PdqSourcePath;
-            var r = PdqExporter.Export(RepositoryPath, src, Month);
+            var r = PdqExporter.Export(RepositoryPath, src, Month, Rows.GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First().ToConfig()));
             Append($"PDQ export: {r.Written} package file(s) written to {r.OutputDir} (installer paths point at {src}).");
             if (string.IsNullOrWhiteSpace(_config.PdqSourcePath))
                 Append("Tip: set PdqSourcePath in config.json to the repository location as PDQ Deploy sees it, e.g. \\\\server\\PatchRepo.");
@@ -193,7 +220,7 @@ public sealed class MainViewModel : Observable
     {
         var cfg = AppConfig.Load(ConfigPath);
         var src = string.IsNullOrWhiteSpace(cfg.PdqSourcePath) ? cfg.RepositoryPath : cfg.PdqSourcePath;
-        var r = PdqExporter.Export(cfg.RepositoryPath, src, PatchTuesday.CycleMonth(DateTime.Today));
+        var r = PdqExporter.Export(cfg.RepositoryPath, src, PatchTuesday.CycleMonth(DateTime.Today), cfg.Targets.GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First()));
         File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "PatchSync-pdq.txt"), $"{r.Written} written, {r.Skipped} skipped, {r.OutputDir}");
         return Task.FromResult(0);
     }

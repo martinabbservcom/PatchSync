@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 
 namespace PatchSync;
 
@@ -9,6 +9,8 @@ public partial class App : Application
         base.OnStartup(e);
         var i = Array.IndexOf(e.Args, "--only");
         var only = i >= 0 && i + 1 < e.Args.Length ? e.Args[i + 1] : null;
+        ThemeManager.Initialize();
+        Branding.Load();
         Updater.CleanupOld();
         if (e.Args.Contains("--help"))
         {
@@ -37,7 +39,14 @@ public partial class App : Application
             Shutdown(code);
             return;
         }
-        new MainWindow().Show();
+        try { new MainWindow().Show(); }
+        catch (Exception ex)
+        {
+            // Make start-up failures visible instead of the app silently vanishing.
+            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "PatchSync-crash.log"), ex.ToString());
+            MessageBox.Show(ex.Message, "PatchSync could not start");
+            Shutdown(1);
+        }
     }
 }
 

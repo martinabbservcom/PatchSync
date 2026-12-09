@@ -8,3 +8,11 @@ PatchSync-*.log
 PatchSync-check.txt
 # superseded PowerShell prototype
 Sync-Patches.ps1
+
+# Local re-skin: never commit someone's own branding
+branding.json
+branding.png
+branding.ico
+branding.*.json
+!branding.sample.json
+plexsys*

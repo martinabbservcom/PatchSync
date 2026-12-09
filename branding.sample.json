@@ -1,0 +1,9 @@
+﻿{
+  "Active": true,
+  "ProductName": "Your Patch Tool",
+  "Tagline": "Internal patch repository",
+  "LogoFile": "logo.png",
+  "AccentColor": "#e4572e",
+  "AccentColor2": "",
+  "HeaderColor": "#2b1d17"
+}

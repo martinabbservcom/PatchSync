@@ -32,6 +32,18 @@ public sealed class TargetConfig
     public string Url { get; set; } = "";         // Type=Url: the download link (redirects are followed)
     public bool VerifySignature { get; set; }     // Type=Url: require a valid Microsoft Authenticode signature
     public string Command { get; set; } = "";     // Type=ClamAV: path to cvdupdate (default: "cvdupdate" on PATH)
+
+    // Type=Web: read the latest version from a vendor page or API, then build or find the download link.
+    public string VersionUrl { get; set; } = "";     // page or API to read
+    public string VersionRegex { get; set; } = "";   // first capture group = the version
+    public string DownloadRegex { get; set; } = "";  // optional: first capture group (or whole match) = the download URL; else Url with {version}
+
+    public string SignerName { get; set; } = "";     // with VerifySignature: text the signing certificate's subject must contain (blank = any valid signature)
+    public string InstallArgs { get; set; } = "";    // PDQ export: silent-install switches (blank = default for the file type)
+    public bool PdqSkip { get; set; }                // PDQ export: leave this package out (for tools that are not installers)
+
+    public string ExpectedHash { get; set; } = "";   // integrity: a hash pasted from the vendor (MD5/SHA-1/SHA-256/SHA-512, recognised by length)
+    public string HashUrl { get; set; } = "";        // integrity: a vendor checksum page or file to read the hash from
 }
 
 public sealed class AppConfig
@@ -76,6 +88,8 @@ public sealed class ManifestEntry
     public string Folder { get; set; } = "";
     public List<ManifestFile> Files { get; set; } = new();
     public string Downloaded { get; set; } = "";
+    public string Integrity { get; set; } = "";       // "Verified", "Failed", or empty when there was nothing to compare against
+    public string IntegrityNote { get; set; } = "";   // what was compared, and against what
 }
 
 public sealed class Manifest
@@ -146,18 +160,54 @@ public sealed class PatchRow : Observable
 
     string _type = "Catalog", _url = "";
     bool _verify;
-    public string Type { get => _type; set => Set(ref _type, value); }
+    public string Type
+    {
+        get => _type;
+        set
+        {
+            if (!Set(ref _type, value)) return;
+            // the details form shows different fields per type
+            Raise(nameof(IsCatalog)); Raise(nameof(IsUrl)); Raise(nameof(IsWeb)); Raise(nameof(IsClam)); Raise(nameof(IsDownloadType));
+        }
+    }
+    public bool IsCatalog => !IsUrl && !IsWeb && !IsClam;
+    public bool IsDownloadType => IsUrl || IsWeb;   // direct URL or vendor-page packages: signature options apply
     public string Url { get => _url; set => Set(ref _url, value); }
     public bool VerifySignature { get => _verify; set => Set(ref _verify, value); }
     public bool IsUrl => Type.Equals("Url", StringComparison.OrdinalIgnoreCase);
     public bool IsClam => Type.Equals("ClamAV", StringComparison.OrdinalIgnoreCase);
+    public bool IsWeb => Type.Equals("Web", StringComparison.OrdinalIgnoreCase);
     public string Command { get; set; } = "";
+    public string VersionUrl { get; set; } = "";
+    public string VersionRegex { get; set; } = "";
+    public string DownloadRegex { get; set; } = "";
+    public string SignerName { get; set; } = "";
+    public string InstallArgs { get; set; } = "";
+    public bool PdqSkip { get; set; }
+    public string ExpectedHash { get; set; } = "";
+    public string HashUrl { get; set; } = "";
+
+    // Integrity light: grey = nothing to compare against yet, green = hash matches, red = hash does not match.
+    string _integrity = "", _integrityText = "No hash check yet";
+    public string Integrity
+    {
+        get => _integrity;
+        set { if (Set(ref _integrity, value)) Raise(nameof(IntegrityBrush)); }
+    }
+    public string IntegrityText { get => _integrityText; set => Set(ref _integrityText, value); }
+    public Brush IntegrityBrush => Integrity switch { "Verified" => Green, "Failed" => Red, _ => Grey };
 
     public static PatchRow From(TargetConfig t) => new()
         { Name = t.Name, Enabled = t.Enabled, Query = t.Query, Include = t.Include, Exclude = t.Exclude,
-          Type = t.Type, Url = t.Url, VerifySignature = t.VerifySignature, Command = t.Command };
+          Type = t.Type, Url = t.Url, VerifySignature = t.VerifySignature, Command = t.Command,
+          VersionUrl = t.VersionUrl, VersionRegex = t.VersionRegex, DownloadRegex = t.DownloadRegex,
+          SignerName = t.SignerName, InstallArgs = t.InstallArgs, PdqSkip = t.PdqSkip,
+          ExpectedHash = t.ExpectedHash, HashUrl = t.HashUrl };
 
     public TargetConfig ToConfig() => new()
         { Name = Name, Enabled = Enabled, Query = Query, Include = Include, Exclude = Exclude,
-          Type = Type, Url = Url, VerifySignature = VerifySignature, Command = Command };
+          Type = Type, Url = Url, VerifySignature = VerifySignature, Command = Command,
+          VersionUrl = VersionUrl, VersionRegex = VersionRegex, DownloadRegex = DownloadRegex,
+          SignerName = SignerName, InstallArgs = InstallArgs, PdqSkip = PdqSkip,
+          ExpectedHash = ExpectedHash, HashUrl = HashUrl };
 }
