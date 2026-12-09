@@ -22,3 +22,4 @@ config.*.xml
 # Built by Tools/Build-Tools.ps1
 Tools/cvdupdate-bundle.zip
 Tools/build/
+*_wpftmp.csproj
