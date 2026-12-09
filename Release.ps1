@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Maintainer script: builds the self-contained PatchSync.exe, writes its SHA256 file and publishes a GitHub release.
   Not needed to use PatchSync.
@@ -22,6 +22,14 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
+# Native tools (git, gh) write progress to stderr, which Windows PowerShell 5.1 treats as an error under 'Stop'.
+# Runs the tool with errors relaxed, discards its output and returns its exit code.
+function Invoke-Tool {
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { & $args[0] $args[1..($args.Count - 1)] *> $null; return $LASTEXITCODE }
+    finally { $ErrorActionPreference = $prev }
+}
+
 $csproj = Get-Content 'PatchSync\PatchSync.csproj' -Raw
 if ($csproj -notmatch '<Version>(\d+\.\d+\.\d+)</Version>') { throw 'No <Version>x.y.z</Version> found in PatchSync.csproj' }
 $version = $Matches[1]; $tag = "v$version"
@@ -29,11 +37,7 @@ Write-Host "Releasing $tag"
 
 if (git status --porcelain) { throw 'Uncommitted changes: commit them first so the tag matches the build.' }
 if (-not $DryRun) {
-    # gh writes "release not found" to stderr, which Windows PowerShell 5.1 treats as an error under 'Stop'.
-    $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    gh release view $tag *> $null
-    $exists = ($LASTEXITCODE -eq 0)
-    $ErrorActionPreference = $previous
+    $exists = ((Invoke-Tool gh release view $tag) -eq 0)
     if ($exists) { throw "Release $tag already exists. Bump <Version> in PatchSync.csproj." }
 }
 
@@ -50,11 +54,11 @@ Write-Host ("Built {0} ({1:N1} MB)" -f $productVersion, ((Get-Item $exe).Length 
 
 if ($DryRun) { Write-Host 'Dry run: nothing pushed or published.'; return }
 
-git push
-if ($LASTEXITCODE -ne 0) { throw 'git push failed' }
+if ((Invoke-Tool git push) -ne 0) { throw 'git push failed' }
 $notesFile = Join-Path ([IO.Path]::GetTempPath()) "patchsync-notes-$tag.md"
-[IO.File]::WriteAllText($notesFile, $Notes + "`n`n`PatchSync.exe.sha256` is the SHA256 of `PatchSync.exe`. Not affiliated with any vendor or product. MIT licensed, no warranty.`n")
-gh release create $tag 'publish\PatchSync.exe' 'publish\PatchSync.exe.sha256' --title "PatchSync $tag" --notes-file $notesFile
-if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+$footer = '`PatchSync.exe.sha256` is the SHA256 of `PatchSync.exe`. Not affiliated with any vendor or product. MIT licensed, no warranty.'
+[IO.File]::WriteAllText($notesFile, $Notes + "`n`n" + $footer + "`n")
+if ((Invoke-Tool gh release create $tag 'publish\PatchSync.exe' 'publish\PatchSync.exe.sha256' --title "PatchSync $tag" --notes-file $notesFile) -ne 0) { throw 'gh release create failed' }
 Remove-Item $notesFile -ErrorAction SilentlyContinue
 Write-Host "Done: $tag"
+
