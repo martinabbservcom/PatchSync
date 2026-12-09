@@ -25,7 +25,7 @@ Copyright (c) 2026 Abbserv.com - released under the [MIT License](LICENSE). The 
 ## Use
 
 1. Download `PatchSync.exe` from the [latest release](../../releases/latest) onto an **internet-connected** machine and run it. A `config.json` with example packages is created next to it.
-2. Click **Check for updates**, then **Download all outdated** (or tick rows and use **Download selected**).
+2. Click **Check for updates**, then **Download all outdated**, or use the down-arrow button on a row to download just that package.
 3. Copy the repository folder (default: `Repo` next to the exe) to approved media and move it across.
 
 Repository layout:
@@ -98,3 +98,10 @@ On first launch a downloaded copy offers to install itself: for the current user
 (`C:\Program Files\PatchSync`, data in `C:\ProgramData\PatchSync`, admin approval needed to install and update), or to keep running portably from where it is
 (`portable.txt` next to the exe, or "Don't ask again", stops the prompt). `PatchSync.exe --uninstall` removes an installed copy and leaves your settings and repository.
 `branding.json` is read from `%APPDATA%\PatchSync` (per user) or the data folder.
+
+## What's new in 1.5
+
+- **Office installer type**: builds a customised Office installer from the Office Deployment Tool and your own `config.xml` (`setup.exe /download config.xml`), the same way every time. A generic default `config.xml` is included; see the Help page "Customised Office installer".
+- **Package list**: a single On column first, a one-click download button on every row (it asks you to confirm), "Up To Date" and "Hash Checked" lights, and the checkbox now ticks with one click.
+- **Hash Checked light**: green matches, red does not match, amber means no hash is available, grey means not downloaded.
+- **Branding**: the Start menu shortcut and Apps entry follow your branding logo; the program icon is a neutral download/refresh icon.

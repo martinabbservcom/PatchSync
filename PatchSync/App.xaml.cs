@@ -74,6 +74,7 @@ public partial class App : Application
             Shutdown(code);
             return;
         }
+        Branding.RefreshShortcutIcons();
         try { new MainWindow().Show(); }
         catch (Exception ex)
         {

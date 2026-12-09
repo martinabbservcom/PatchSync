@@ -18,6 +18,11 @@ public partial class MainWindow : Window
         Title += $"  v{Updater.Current}";
     }
 
+    async void DownloadRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is PatchRow row && DataContext is MainViewModel vm) await vm.DownloadRowAsync(row);
+    }
+
     void Help_Click(object sender, RoutedEventArgs e) => new HelpWindow { Owner = this }.Show();
 
     void About_Click(object sender, RoutedEventArgs e) => new AboutWindow { Owner = this }.ShowDialog();

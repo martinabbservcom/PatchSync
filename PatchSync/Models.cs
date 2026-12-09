@@ -44,6 +44,7 @@ public sealed class TargetConfig
 
     public string ExpectedHash { get; set; } = "";   // integrity: a hash pasted from the vendor (MD5/SHA-1/SHA-256/SHA-512, recognised by length)
     public string HashUrl { get; set; } = "";        // integrity: a vendor checksum page or file to read the hash from
+    public string ConfigFile { get; set; } = "";     // Type=Office: the Office Deployment Tool config.xml to use (blank = office-config.xml in the data folder)
     public string Parent { get; set; } = "";         // list only: show this package indented under another one (for example .NET under its OS)
 }
 
@@ -133,7 +134,7 @@ public enum PatchStatus { Unchecked, UpToDate, UpdateAvailable, NotPublished, Er
 public sealed class PatchRow : Observable
 {
     string _name = "", _query = "", _include = "", _exclude = "";
-    bool _enabled = true, _selected;
+    bool _enabled = true;
     PatchStatus _status = PatchStatus.Unchecked;
     string _statusText = "Not checked", _latestTitle = "", _latestKb = "", _repoKb = "", _size = "", _lastChecked = "";
 
@@ -143,7 +144,6 @@ public sealed class PatchRow : Observable
     public string Include { get => _include; set => Set(ref _include, value); }
     public string Exclude { get => _exclude; set => Set(ref _exclude, value); }
 
-    public bool Selected { get => _selected; set => Set(ref _selected, value); }
     public string LatestTitle { get => _latestTitle; set => Set(ref _latestTitle, value); }
     public string LatestKb { get => _latestKb; set => Set(ref _latestKb, value); }
     public string RepoKb { get => _repoKb; set => Set(ref _repoKb, value); }
@@ -178,10 +178,12 @@ public sealed class PatchRow : Observable
         {
             if (!Set(ref _type, value)) return;
             // the details form shows different fields per type
-            Raise(nameof(IsCatalog)); Raise(nameof(IsUrl)); Raise(nameof(IsWeb)); Raise(nameof(IsClam)); Raise(nameof(IsDownloadType));
+            Raise(nameof(IsCatalog)); Raise(nameof(IsUrl)); Raise(nameof(IsWeb)); Raise(nameof(IsClam)); Raise(nameof(IsOffice)); Raise(nameof(IsDownloadType));
         }
     }
-    public bool IsCatalog => !IsUrl && !IsWeb && !IsClam;
+    public bool IsCatalog => !IsUrl && !IsWeb && !IsClam && !IsOffice;
+    public bool IsOffice => Type.Equals("Office", StringComparison.OrdinalIgnoreCase);
+    public string ConfigFile { get; set; } = "";
     public bool IsDownloadType => IsUrl || IsWeb;   // direct URL or vendor-page packages: signature options apply
     public string Url { get => _url; set => Set(ref _url, value); }
     public bool VerifySignature { get => _verify; set => Set(ref _verify, value); }
@@ -203,7 +205,7 @@ public sealed class PatchRow : Observable
     public System.Windows.Thickness ChildMargin => new(IsChild ? 26 : 0, 0, 0, 0);
     public string DisplayName => IsChild ? "\u2514 " + Name : Name;
 
-    // Integrity light: grey = nothing to compare against yet, green = hash matches, red = hash does not match.
+    // Integrity light: green = hash matches, red = hash does not match, amber = downloaded but no hash available, grey = not downloaded.
     string _integrity = "", _integrityText = "No hash check yet";
     public string Integrity
     {
@@ -211,19 +213,19 @@ public sealed class PatchRow : Observable
         set { if (Set(ref _integrity, value)) Raise(nameof(IntegrityBrush)); }
     }
     public string IntegrityText { get => _integrityText; set => Set(ref _integrityText, value); }
-    public Brush IntegrityBrush => Integrity switch { "Verified" => Green, "Failed" => Red, _ => Grey };
+    public Brush IntegrityBrush => Integrity switch { "Verified" => Green, "Failed" => Red, "NoHash" => Amber, _ => Grey };
 
     public static PatchRow From(TargetConfig t) => new()
         { Name = t.Name, Enabled = t.Enabled, Query = t.Query, Include = t.Include, Exclude = t.Exclude,
           Type = t.Type, Url = t.Url, VerifySignature = t.VerifySignature, Command = t.Command,
           VersionUrl = t.VersionUrl, VersionRegex = t.VersionRegex, DownloadRegex = t.DownloadRegex,
           SignerName = t.SignerName, InstallArgs = t.InstallArgs, PdqSkip = t.PdqSkip,
-          ExpectedHash = t.ExpectedHash, HashUrl = t.HashUrl, Parent = t.Parent };
+          ExpectedHash = t.ExpectedHash, HashUrl = t.HashUrl, Parent = t.Parent, ConfigFile = t.ConfigFile };
 
     public TargetConfig ToConfig() => new()
         { Name = Name, Enabled = Enabled, Query = Query, Include = Include, Exclude = Exclude,
           Type = Type, Url = Url, VerifySignature = VerifySignature, Command = Command,
           VersionUrl = VersionUrl, VersionRegex = VersionRegex, DownloadRegex = DownloadRegex,
           SignerName = SignerName, InstallArgs = InstallArgs, PdqSkip = PdqSkip,
-          ExpectedHash = ExpectedHash, HashUrl = HashUrl, Parent = Parent };
+          ExpectedHash = ExpectedHash, HashUrl = HashUrl, Parent = Parent, ConfigFile = ConfigFile };
 }

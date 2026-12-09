@@ -20,11 +20,11 @@ The vendor page layout has probably changed. Open the page in a browser, look at
 
 ## Signature check failed
 
-The file was deleted because its Authenticode signature was missing or not valid, or the signer did not contain the text in Signer contains. Check that the text is right. Some open-source tools are unsigned, and for those turn the signature option off and use the Hash light instead.
+The file was deleted because its Authenticode signature was missing or not valid, or the signer did not contain the text in Signer contains. Check that the text is right. Some open-source tools are unsigned, and for those turn the signature option off and use the Hash Checked light instead.
 
-## The Hash light is red
+## The Hash Checked light is red
 
-The file's hash does not match the expected one. Either the expected hash is for a different version (for example an old pasted hash), or the download is not genuine. Download it again and compare with the vendor's published value before you use the file. Files with a red Hash light are kept out of the PDQ export.
+The file's hash does not match the expected one. Either the expected hash is for a different version (for example an old pasted hash), or the download is not genuine. Download it again and compare with the vendor's published value before you use the file. Files with a red Hash Checked light are kept out of the PDQ export.
 
 ## Downloads that need a login
 

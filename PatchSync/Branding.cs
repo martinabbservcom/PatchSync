@@ -27,6 +27,7 @@ public static class Branding
     public static string ProductName { get; private set; } = "PatchSync";
     public static string Tagline { get; private set; } = "Offline patch repository for air-gapped systems  ·  Abbserv.com";
     public static ImageSource? Logo { get; private set; }
+    public static string? LogoPath { get; private set; }
     public static bool Custom { get; private set; }
 
     public static void Load()
@@ -51,7 +52,7 @@ public static class Branding
                 {
                     var img = new BitmapImage();
                     img.BeginInit(); img.CacheOption = BitmapCacheOption.OnLoad; img.UriSource = new Uri(file); img.EndInit(); img.Freeze();
-                    Logo = img;
+                    Logo = img; LogoPath = file;
                 }
             }
 
@@ -87,6 +88,74 @@ public static class Branding
             }
         }
         catch { /* a broken branding file must never stop the app: fall back to the stock look */ Custom = false; Logo = null; }
+    }
+
+    /// <summary>
+    /// Makes the Start menu shortcut and the Apps list entry use the branding logo (converted to an .ico), or the stock icon when
+    /// there is no branding. The exe file's own icon is built into the exe and cannot change.
+    /// </summary>
+    public static void RefreshShortcutIcons()
+    {
+        try
+        {
+            if (AppPaths.Kind == InstallKind.Portable) return;   // nothing was installed, so there is no shortcut of ours to update
+            var exe = AppPaths.ExePath;
+            string icon = exe;
+            if (Custom && LogoPath is not null)
+            {
+                Directory.CreateDirectory(AppPaths.UserSettingsDir);
+                var ico = Path.Combine(AppPaths.UserSettingsDir, "branding.ico");
+                if (!File.Exists(ico) || File.GetLastWriteTimeUtc(ico) < File.GetLastWriteTimeUtc(LogoPath)) WriteIco(LogoPath, ico);
+                icon = ico;
+            }
+            var changed = false;
+            foreach (var lnk in new[] {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "PatchSync.lnk"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "PatchSync.lnk") })
+            {
+                if (!File.Exists(lnk)) continue;
+                try
+                {
+                    var shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+                    dynamic sc = ((dynamic)shell).CreateShortcut(lnk);
+                    if (!string.Equals((string)sc.IconLocation, icon + ",0", StringComparison.OrdinalIgnoreCase)) { sc.IconLocation = icon; sc.Save(); changed = true; }
+                }
+                catch { /* the all-users shortcut needs admin rights to change: leave it */ }
+            }
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\PatchSync", writable: true);
+                if (key is not null && !string.Equals(key.GetValue("DisplayIcon") as string, icon, StringComparison.OrdinalIgnoreCase)) { key.SetValue("DisplayIcon", icon); changed = true; }
+            }
+            catch { }
+            if (changed) SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);   // ask Explorer to redraw icons
+        }
+        catch { /* icons are cosmetic: never stop the app */ }
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll")]
+    static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
+
+    /// <summary>Writes a 256 x 256 icon (a PNG inside an .ico file) from any image the app can read.</summary>
+    static void WriteIco(string imagePath, string icoPath)
+    {
+        var src = new BitmapImage();
+        src.BeginInit(); src.CacheOption = BitmapCacheOption.OnLoad; src.UriSource = new Uri(imagePath); src.EndInit();
+        // fit the image into a transparent 256 x 256 square without stretching it
+        var scale = Math.Min(256.0 / src.PixelWidth, 256.0 / src.PixelHeight);
+        var w = src.PixelWidth * scale; var h = src.PixelHeight * scale;
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen()) dc.DrawImage(src, new Rect((256 - w) / 2, (256 - h) / 2, w, h));
+        var bmp = new RenderTargetBitmap(256, 256, 96, 96, PixelFormats.Pbgra32);
+        bmp.Render(visual);
+        var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(bmp));
+        using var png = new MemoryStream(); enc.Save(png);
+        using var fs = File.Create(icoPath);
+        using var bw = new BinaryWriter(fs);
+        bw.Write((short)0); bw.Write((short)1); bw.Write((short)1);          // ICONDIR: one image
+        bw.Write((byte)0); bw.Write((byte)0); bw.Write((byte)0); bw.Write((byte)0);   // 256 x 256 (0 = 256), no palette
+        bw.Write((short)1); bw.Write((short)32); bw.Write((int)png.Length); bw.Write(22);   // planes, bpp, size, offset
+        bw.Write(png.ToArray());
     }
 
     static bool TryColor(string s, out Color c)

@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace PatchSync;
 
@@ -19,6 +21,7 @@ public sealed class PatchService
     {
         row.LastChecked = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
         if (row.IsClam) { await CheckClamAsync(row); return; }
+        if (row.IsOffice) { CheckOffice(row); return; }
         if (row.IsUrl || row.IsWeb) { await CheckUrlAsync(row, ct); return; }
         try
         {
@@ -56,7 +59,7 @@ public sealed class PatchService
     static void ShowIntegrity(PatchRow row, ManifestEntry? e)
     {
         if (row.IsClam) { row.Integrity = ""; row.IntegrityText = "Not applicable to the ClamAV databases"; return; }
-        row.Integrity = e?.Integrity ?? "";
+        row.Integrity = e is null ? "" : (e.Integrity.Length > 0 ? e.Integrity : "NoHash");
         row.IntegrityText = e is null ? "Not downloaded yet"
             : e.IntegrityNote.Length > 0 ? e.IntegrityNote
             : "No published hash found - paste one into the form to check this download";
@@ -222,6 +225,138 @@ public sealed class PatchService
         else if (e.Integrity == "Verified") Log($"[{row.Name}] integrity OK: {e.IntegrityNote}");
     }
 
+    // ---- Office: a customised installer built with the Office Deployment Tool (setup.exe /download config.xml) ----
+    // Layout: <repo>\Direct\<Name>\setup.exe, config.xml, Install-Office.cmd and the downloaded Office\Data folder: carry that folder across.
+    static string OfficeConfigPath(PatchRow row) =>
+        Path.GetFullPath(string.IsNullOrWhiteSpace(row.ConfigFile) ? "office-config.xml" : row.ConfigFile, AppPaths.DataDir);
+
+    static string FileStamp(string path)
+    {
+        if (!File.Exists(path)) return "noconfig";
+        using var fs = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(fs))[..8].ToLowerInvariant();
+    }
+
+    static long DirSize(string dir) =>
+        Directory.Exists(dir) ? Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) : 0;
+
+    void CheckOffice(PatchRow row)
+    {
+        Manifest.Load(DirectDir).Entries.TryGetValue(row.Name, out var have);
+        row.RepoKb = have?.KB ?? "";
+        ShowIntegrity(row, have);
+        row.CatalogId = "office";
+        row.LatestTitle = "Office installer customised with your config.xml";
+        var cfg = OfficeConfigPath(row);
+        var stamp = DateTime.Now.ToString("yyyy-MM") + "-" + FileStamp(cfg);   // a new month or a changed config.xml means download again
+        row.LatestKb = stamp;
+        var dir = Path.Combine(DirectDir, row.Name);
+        try { row.Size = have is null ? "" : DirectClient.FormatSize(DirSize(Path.Combine(dir, "Office"))); } catch { row.Size = ""; }
+
+        if (have is null || !Directory.Exists(Path.Combine(dir, "Office", "Data")))
+        { row.Status = PatchStatus.UpdateAvailable; row.StatusText = File.Exists(cfg) ? "New - not downloaded" : "Not downloaded (needs a config.xml)"; }
+        else if (have.KB == stamp)
+        { row.Status = PatchStatus.UpToDate; row.StatusText = "Up to date"; }
+        else
+        {
+            var configChanged = have.KB.Length > 8 && !have.KB.EndsWith(FileStamp(cfg), StringComparison.Ordinal);
+            row.Status = PatchStatus.UpdateAvailable;
+            row.StatusText = configChanged ? "config.xml changed - download again" : "New month - download again";
+        }
+    }
+
+    async Task DownloadOfficeAsync(PatchRow row, CancellationToken ct)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(row.Url)) throw new InvalidOperationException("No download link set for the Office Deployment Tool.");
+            var cfg = OfficeConfigPath(row);
+            if (!File.Exists(cfg))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(cfg)!);
+                using (var res = Assembly.GetExecutingAssembly().GetManifestResourceStream("office/config.xml")!)
+                using (var f = File.Create(cfg)) res.CopyTo(f);
+                Log($"[{row.Name}] There was no Office config.xml, so a default was created at {cfg}");
+                Log($"[{row.Name}] Edit it (edition, language, apps to leave out), then download again. Nothing was downloaded.");
+                row.Status = PatchStatus.UpdateAvailable; row.StatusText = "Edit config.xml, then download again";
+                return;
+            }
+            try { XDocument.Load(cfg); }
+            catch (Exception ex) { throw new InvalidOperationException($"{cfg} is not valid XML: {ex.Message}"); }
+
+            var dir = Path.Combine(DirectDir, row.Name);
+            Log($"[{row.Name}] downloading the Office Deployment Tool from {row.Url} ...");
+            var (info, path) = await _direct.DownloadAsync(row.Url, dir, ct);
+            var (ok, detail) = await VerifySignatureAsync(path, string.IsNullOrWhiteSpace(row.SignerName) ? "Microsoft" : row.SignerName);
+            if (!ok) { File.Delete(path); throw new InvalidOperationException($"Signature check failed for {info.FileName}: {detail}"); }
+
+            var setup = path;
+            if (!string.Equals(Path.GetFileName(path), "setup.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                // the self-extracting officedeploymenttool_*.exe: unpack it to get setup.exe
+                var tmp = Path.Combine(dir, "ODT"); Directory.CreateDirectory(tmp);
+                Log($"[{row.Name}] unpacking {info.FileName} ...");
+                await RunProcessAsync(path, $"/quiet /extract:\"{tmp}\"", dir, ct);
+                setup = Path.Combine(tmp, "setup.exe");
+                if (!File.Exists(setup)) throw new InvalidOperationException("The Office Deployment Tool did not contain setup.exe.");
+            }
+            var work = Path.GetDirectoryName(setup)!;
+            File.Copy(cfg, Path.Combine(work, "config.xml"), true);
+            Log($"[{row.Name}] using config {cfg}");
+            Log($"[{row.Name}] running: setup.exe /download config.xml   (several GB; this takes a while)");
+            await RunProcessAsync(setup, "/download config.xml", work, ct, Path.Combine(work, "Office"));
+
+            var data = Path.Combine(work, "Office", "Data");
+            if (!Directory.Exists(data) || !Directory.EnumerateFiles(data, "*", SearchOption.AllDirectories).Any())
+                throw new InvalidOperationException("setup.exe finished but no Office files were downloaded. Check the product, channel and language in config.xml.");
+            File.WriteAllText(Path.Combine(work, "Install-Office.cmd"), "@echo off\r\ncd /d \"%~dp0\"\r\nsetup.exe /configure config.xml\r\n");
+
+            var files = new List<ManifestFile>();
+            foreach (var f in new[] { setup, Path.Combine(work, "config.xml"), Path.Combine(work, "Install-Office.cmd") })
+            {
+                await using var fs = File.OpenRead(f);
+                files.Add(new ManifestFile { File = Path.GetRelativePath(dir, f), SHA256 = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)), Bytes = new FileInfo(f).Length });
+            }
+            var manifest = Manifest.Load(DirectDir);
+            manifest.Entries[row.Name] = new ManifestEntry
+            {
+                Title = "Office installer customised with config.xml", Folder = row.Name, Files = files, Downloaded = DateTime.Now.ToString("s"),
+                KB = DateTime.Now.ToString("yyyy-MM") + "-" + FileStamp(cfg),
+            };
+            await VerifyIntegrityAsync(row, DirectDir, manifest.Entries[row.Name], ct);
+            manifest.Save(DirectDir);
+            Log($"[{row.Name}] done: {DirectClient.FormatSize(DirSize(Path.Combine(work, "Office")))} of Office files.");
+            Log($"[{row.Name}] Carry this folder across: {work}");
+            Log($"[{row.Name}] On the target PC run setup.exe /configure config.xml (or Install-Office.cmd) from that folder.");
+            LogIntegrity(row, manifest.Entries[row.Name]);
+            await CheckAsync(row, "", ct);
+        }
+        catch (Exception ex)
+        {
+            row.Status = PatchStatus.Error; row.StatusText = "Download failed";
+            Log($"[{row.Name}] download failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Runs a program with a raw argument string, logging its output; optionally reports the size of a folder while it runs.</summary>
+    async Task RunProcessAsync(string file, string arguments, string workDir, CancellationToken ct, string? progressDir = null)
+    {
+        var psi = new ProcessStartInfo(file, arguments)
+            { WorkingDirectory = workDir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"Could not start {Path.GetFileName(file)}.");
+        using var reg = ct.Register(() => { try { p.Kill(true); } catch { } });
+        var stdout = p.StandardOutput.ReadToEndAsync();
+        var stderr = p.StandardError.ReadToEndAsync();
+        var exited = p.WaitForExitAsync(ct);
+        var clock = Stopwatch.StartNew();
+        while (await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(30), ct)) != exited)
+            if (progressDir is not null) Log($"    ... still downloading, {(int)clock.Elapsed.TotalMinutes} min {clock.Elapsed.Seconds} s elapsed (setup.exe shows no progress of its own)");
+        await exited;
+        foreach (var line in ((await stdout) + "\n" + (await stderr)).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            Log("    " + line.TrimEnd());
+        if (p.ExitCode != 0) throw new InvalidOperationException($"{Path.GetFileName(file)} exited with code {p.ExitCode}. Check config.xml and the Office log in %TEMP%.");
+    }
+
     // ---- ClamAV: mirrored with ClamAV's own cvdupdate tool (pip install cvdupdate) ----
     // Layout: <repo>\Direct\<Name>\db\ (the databases to copy across) and ...\cvdupdate\ (the tool's own config and logs).
     static readonly TimeSpan ClamMaxAge = TimeSpan.FromHours(24);
@@ -309,6 +444,7 @@ public sealed class PatchService
     public async Task DownloadAsync(PatchRow row, string month, CancellationToken ct = default)
     {
         if (row.IsClam) { await DownloadClamAsync(row, ct); return; }
+        if (row.IsOffice) { await DownloadOfficeAsync(row, ct); return; }
         if (row.IsUrl || row.IsWeb) { await DownloadUrlAsync(row, ct); return; }
         try
         {

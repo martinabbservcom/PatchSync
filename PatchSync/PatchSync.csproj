@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>PatchSync</AssemblyName>
     <RootNamespace>PatchSync</RootNamespace>
-    <Version>1.4.2</Version>
+    <Version>1.5.0</Version>
     <ApplicationIcon>logo.ico</ApplicationIcon>
   </PropertyGroup>
 
@@ -26,6 +26,8 @@
     <EmbeddedResource Include="..\config.json" LogicalName="default-config.json" />
     <!-- Sheep-dip kit: shown in the Help window and written out by "Save sheep-dip scripts". -->
     <EmbeddedResource Include="..\SheepDip\*" LogicalName="sheepdip/%(Filename)%(Extension)" />
+    <!-- Default Office Deployment Tool config.xml, written out the first time an Office package is downloaded. -->
+    <EmbeddedResource Include="Office\config.default.xml" LogicalName="office/config.xml" />
     <!-- Help window pages -->
     <EmbeddedResource Include="Help\*.md" LogicalName="help/%(Filename)%(Extension)" />
   </ItemGroup>

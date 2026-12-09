@@ -14,6 +14,7 @@
             <sys:String>Url</sys:String>
             <sys:String>Web</sys:String>
             <sys:String>ClamAV</sys:String>
+            <sys:String>Office</sys:String>
         </x:Array>
 
         <Style x:Key="FormLabel" TargetType="TextBlock">
@@ -97,7 +98,6 @@
                     </DockPanel>
                     <StackPanel Orientation="Horizontal">
                         <Button Content="Check for updates" Command="{Binding CheckCommand}" Style="{StaticResource PrimaryButton}"/>
-                        <Button Content="Download selected" Command="{Binding DownloadSelectedCommand}" Style="{StaticResource PrimaryButton}"/>
                         <Button Content="Download all outdated" Command="{Binding DownloadOutdatedCommand}" Style="{StaticResource PrimaryButton}"/>
                         <Button Content="Export to PDQ" Command="{Binding ExportPdqCommand}"/>
                         <Rectangle Width="1" Fill="{DynamicResource CardBorderBrush}" Margin="6,2,14,2"/>
@@ -114,8 +114,18 @@
                           AutoGenerateColumns="False" HorizontalScrollBarVisibility="Auto" CanUserAddRows="False" CanUserDeleteRows="False"
                           HeadersVisibility="Column" GridLinesVisibility="Horizontal" SelectionMode="Single">
                     <DataGrid.Columns>
-                        <DataGridCheckBoxColumn Header="Get" Binding="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" Width="46" MinWidth="46"/>
-                        <DataGridTemplateColumn Header="" Width="40" MinWidth="40" IsReadOnly="True">
+                        <DataGridTemplateColumn Header="On" Width="44" MinWidth="44">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <!-- a real CheckBox in the cell, so one click ticks it (the stock check box column needs a click to select the cell first) -->
+                                    <CheckBox IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Width="78" MinWidth="78" IsReadOnly="True">
+                            <DataGridTemplateColumn.Header>
+                                <TextBlock Text="Up To Date" FontSize="11" ToolTip="Green: up to date. Amber: a new or newer version is available. Red: failed. Grey: not checked yet."/>
+                            </DataGridTemplateColumn.Header>
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <!-- Glossy status light -->
@@ -137,7 +147,10 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTemplateColumn Header="Hash" Width="52" MinWidth="52" IsReadOnly="True">
+                        <DataGridTemplateColumn Width="96" MinWidth="96" IsReadOnly="True">
+                            <DataGridTemplateColumn.Header>
+                                <TextBlock Text="Hash Checked" FontSize="11" ToolTip="Green: the download matches a known hash. Red: it does not match. Amber: no hash is available to check against (paste one in the details form). Grey: not downloaded yet."/>
+                            </DataGridTemplateColumn.Header>
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <!-- Integrity light: green = hash matches, red = mismatch, grey = nothing to compare with -->
@@ -159,7 +172,16 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridCheckBoxColumn Header="On" Binding="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" Width="44" MinWidth="44"/>
+                        <DataGridTemplateColumn Header="" Width="44" MinWidth="44" IsReadOnly="True">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <!-- one-off download of this package, after a confirmation -->
+                                    <Button Click="DownloadRow_Click" ToolTip="Download Now" Width="30" Height="24" Padding="0" Margin="0" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE896;" FontSize="13"/>
+                                    </Button>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
                         <DataGridTemplateColumn Header="Package" Width="*" MinWidth="160" IsReadOnly="True">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -291,6 +313,20 @@
                                                 <DockPanel Style="{StaticResource FormRow}">
                                                     <TextBlock Style="{StaticResource FormLabel}" Text="URL template"/>
                                                     <TextBox Text="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"/>
+                                                </DockPanel>
+                                            </StackPanel>
+
+                                            <StackPanel Visibility="{Binding IsOffice, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Style="{StaticResource FormHint}"
+                                                           Text="Builds a customised Office installer the same way every time: downloads the Office Deployment Tool, applies your config.xml and runs setup.exe /download config.xml. Carry the finished folder across and run setup.exe /configure config.xml there."/>
+                                                <DockPanel Style="{StaticResource FormRow}">
+                                                    <TextBlock Style="{StaticResource FormLabel}" Text="Deployment Tool URL"/>
+                                                    <TextBox Text="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource FormRow}">
+                                                    <TextBlock Style="{StaticResource FormLabel}" Text="config.xml"/>
+                                                    <TextBox Text="{Binding ConfigFile, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"
+                                                             ToolTip="Full path of your Office config.xml. Leave blank to use office-config.xml in the PatchSync data folder (a default is created there the first time)."/>
                                                 </DockPanel>
                                             </StackPanel>
 

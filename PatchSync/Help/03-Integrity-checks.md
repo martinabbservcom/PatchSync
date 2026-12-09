@@ -1,12 +1,13 @@
 # Integrity checks
 
-The Hash light shows whether a downloaded file matches a hash that is known to be correct. This catches corrupted or tampered downloads, and it lets you prove after the transfer that the files are the ones that were checked.
+The Hash Checked light shows whether a downloaded file matches a hash that is known to be correct. This catches corrupted or tampered downloads, and it lets you prove after the transfer that the files are the ones that were checked.
 
 ## What the lights mean
 
 - Green: the file's hash matches. The form explains what it was compared with.
 - Red: the hash does not match. The file is kept so you can investigate, it is listed in the Log, and it is left out of the PDQ export so a bad file is never handed to PDQ Deploy.
-- Grey: there was nothing to compare against yet, or the package has not been downloaded.
+- Amber: the package is downloaded but no published hash could be found to compare it with. Paste one into the form to check it.
+- Grey: the package has not been downloaded yet.
 
 This is separate from the digital signature check. A signature proves who published the file. A hash proves the file is the one the publisher listed.
 

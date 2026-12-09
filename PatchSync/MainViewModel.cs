@@ -110,7 +110,6 @@ public sealed class MainViewModel : Observable
     }
 
     public ICommand CheckCommand { get; }
-    public ICommand DownloadSelectedCommand { get; }
     public ICommand DownloadOutdatedCommand { get; }
     public ICommand ExportPdqCommand { get; }
     public ICommand SaveCommand { get; }
@@ -158,7 +157,6 @@ public sealed class MainViewModel : Observable
         InstallUpdateCommand = Cmd(InstallUpdate);
         _ = CheckAppUpdate(silent: true);
         CheckCommand = Cmd(() => Run(CheckAll));
-        DownloadSelectedCommand = Cmd(() => Run(() => Download(r => r.Selected)));
         DownloadOutdatedCommand = Cmd(() => Run(() => Download(r => r.Enabled && r.Status == PatchStatus.UpdateAvailable)));
         ExportPdqCommand = Cmd(() => { ExportPdq(); return Task.CompletedTask; });
         SaveCommand = Cmd(() => { Save(); return Task.CompletedTask; });
@@ -199,6 +197,18 @@ public sealed class MainViewModel : Observable
         var list = Rows.Where(pick).ToList();
         if (list.Count == 0) { Append("Nothing to download. Run Check first, or tick rows."); return; }
         foreach (var r in list) await _service.DownloadAsync(r, Month);
+    }
+
+    /// <summary>The per-row download button: asks first, then downloads just that package.</summary>
+    public async Task DownloadRowAsync(PatchRow row)
+    {
+        if (IsBusy) { MessageBox.Show("Something is already running. Wait for it to finish first.", "Download"); return; }
+        var what = row.IsClam ? "update the ClamAV virus databases"
+            : row.IsOffice ? "download the customised Office installer (this is several GB and can take a long while)"
+            : $"download the latest {row.Name}";
+        if (MessageBox.Show($"Do you want to {what} now?\n\nIt will be saved to the repository folder:\n{RepositoryPath}",
+                "Download Now", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        await Run(() => Download(r => r == row));
     }
 
     void ExportPdq()

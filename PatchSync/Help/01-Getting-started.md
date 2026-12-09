@@ -18,8 +18,8 @@ Any config.json and branding.json (and the logo it uses) beside the downloaded c
 
 1. Run PatchSync.exe on a machine with internet access and choose how to install it (see above). A config.json with an example package list is created the first time.
 2. Click Check for updates. Each package gets a status light.
-3. Click Download all outdated, or tick the Get box on some rows and click Download selected.
-4. Check the Hash light (see Integrity checks) and the Log tab for anything red.
+3. Click Download all outdated, or click the down-arrow button on a single row to download just that package. The arrow asks you to confirm first.
+4. Check the Hash Checked light (see Integrity checks) and the Log tab for anything red.
 5. Click Export to PDQ if you deploy with PDQ Deploy.
 6. Copy the repository folder to approved media and move it across.
 
@@ -27,9 +27,10 @@ Any config.json and branding.json (and the logo it uses) beside the downloaded c
 
 - The top banner shows the current patch cycle (year-month) and a countdown to the next Patch Tuesday.
 - The Repository box is where files are stored. Open shows the folder in Explorer. A relative path such as Repo is resolved next to the exe.
-- The list has one row per package. Status light: green is up to date, amber is new or a newer version is available, red is a failure, grey is not checked yet or not published yet.
-- The Hash light is a second, separate light: green means the downloaded file matches a known hash, red means it does not, grey means there was nothing to compare against.
-- Get ticks a package for Download selected. On includes or excludes it from checks and from Download all outdated.
+- The list has one row per package. The Up To Date light: green is up to date, amber is new or a newer version is available, red is a failure, grey is not checked yet or not published yet.
+- Hash Checked is a second, separate light: green means the downloaded file matches a known hash, red means it does not, amber means no hash is available to check against (you can paste one in), and grey means the package has not been downloaded yet.
+- On, in the first column, is a standing setting: it includes or excludes the package from Check for updates, from Download all outdated and from the scheduled run. Untick it for software you do not use, then click Save list to keep the choice.
+- The down-arrow button on each row (tooltip: Download Now) downloads that one package straight away, after asking you to confirm.
 - Indented rows are sub-items of the row above. The .NET Framework updates sit under their operating system, so you can see which .NET update goes with which OS. They are separate downloads: tick the ones you need. The Package types page explains which .NET row to choose.
 - Select a row to edit it in the Package details tab underneath. The Log tab shows what the app is doing and switches into view while a check or download runs.
 - Add package, Remove and Save list change the package list. Changes in the form only reach config.json when you click Save list.

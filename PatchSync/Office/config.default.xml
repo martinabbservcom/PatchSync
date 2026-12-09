@@ -1,0 +1,19 @@
+<!-- Default Office Deployment Tool configuration shipped with PatchSync.
+     Office LTSC 2024 Standard (volume licensed), 64-bit, installed from files you downloaded with setup.exe /download.
+     Edit it to suit: https://config.office.com builds these files, or see Microsoft's "Configuration options for the Office Deployment Tool".
+     AcceptEULA is FALSE so each installer is shown the licence terms; change it only if you are entitled to accept them for your users. -->
+<Configuration>
+  <Add OfficeClientEdition="64" Channel="PerpetualVL2024" AllowCdnFallback="FALSE">
+    <Product ID="Standard2024Volume">
+      <Language ID="en-us" />
+      <!-- Leave out the apps you do not want, for example: -->
+      <!-- <ExcludeApp ID="Access" /> -->
+      <!-- <ExcludeApp ID="OneNote" /> -->
+    </Product>
+  </Add>
+  <Property Name="FORCEAPPSHUTDOWN" Value="TRUE" />
+  <Updates Enabled="FALSE" />
+  <RemoveMSI />
+  <Logging Level="Standard" Path="%temp%" />
+  <Display Level="Full" AcceptEULA="FALSE" />
+</Configuration>

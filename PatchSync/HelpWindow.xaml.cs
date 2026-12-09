@@ -37,6 +37,7 @@ public partial class HelpWindow : Window
         if (PageList.SelectedItem is not HelpPage p) return;
         Viewer.Document = Render(ReadResource(p.Resource));
         SaveKitButton.Visibility = p.IsKit ? Visibility.Visible : Visibility.Collapsed;
+        SaveOfficeButton.Visibility = p.Resource.EndsWith("Office-installer.md") ? Visibility.Visible : Visibility.Collapsed;
         Title = "PatchSync Help - " + p.Title;
     }
 
@@ -99,6 +100,19 @@ public partial class HelpWindow : Window
             System.Diagnostics.Process.Start("explorer.exe", dir);
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Could not save the kit"); }
+    }
+
+    void SaveOffice_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog { Title = "Save the default Office config.xml", FileName = "office-config.xml", Filter = "XML files|*.xml" };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("office/config.xml")!;
+            using var f = File.Create(dlg.FileName);
+            s.CopyTo(f);
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Could not save the file"); }
     }
 
     void Close_Click(object sender, RoutedEventArgs e) => Close();

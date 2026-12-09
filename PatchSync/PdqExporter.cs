@@ -1,4 +1,4 @@
-﻿using System.Xml.Linq;
+using System.Xml.Linq;
 
 namespace PatchSync;
 
@@ -28,7 +28,7 @@ public static class PdqExporter
                 if (e.Integrity == "Failed") { skipped++; continue; }   // never hand PDQ a file whose hash did not match
                 var ext = Path.GetExtension(f.File).ToLowerInvariant();
                 targets.TryGetValue(key, out var target);
-                if (!Installable.Contains(ext) || target?.PdqSkip == true) { skipped++; continue; }   // e.g. ClamAV databases are data, not installers
+                if (!Installable.Contains(ext) || target?.PdqSkip == true || string.Equals(target?.Type, "Office", StringComparison.OrdinalIgnoreCase)) { skipped++; continue; }   // e.g. ClamAV databases are data, not installers
 
                 var fullPath = Path.Combine(sourceRoot, relBase, e.Folder, f.File);
                 var version = e.KB.Length > 0 ? e.KB : e.Title;

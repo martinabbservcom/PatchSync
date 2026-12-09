@@ -200,16 +200,17 @@
                         "Exclude":  ""
                     },
                     {
-                        "Name":  "Office-Setup-ODT",
-                        "Enabled":  true,
-                        "Type":  "Url",
+                        "Name":  "Office-Installer",
+                        "Enabled":  false,
+                        "Type":  "Office",
                         "Url":  "https://officecdn.microsoft.com/pr/wsus/setup.exe",
                         "VerifySignature":  true,
                         "SignerName":  "Microsoft",
                         "PdqSkip":  true,
                         "Query":  "",
                         "Include":  "",
-                        "Exclude":  ""
+                        "Exclude":  "",
+                        "ConfigFile":  ""
                     }
                 ],
     "PdqSourcePath":  ""

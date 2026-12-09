@@ -16,3 +16,5 @@ branding.ico
 branding.*.json
 !branding.sample.json
 plexsys*
+config.*.xml
+!PatchSync/Office/config.default.xml

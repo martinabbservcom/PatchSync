@@ -24,7 +24,7 @@ Always check the switches against the vendor's documentation, because they diffe
 
 - Packages ticked Leave out of the PDQ export, for tools that are not installers such as the Office deployment tool.
 - Files that are not installers, such as the ClamAV databases.
-- Files whose Hash light is red.
+- Files whose Hash Checked light is red.
 
 Monthly packages are named with the cycle month, for example Server2022 - KB5012345 (2026-12). Direct and Web packages keep a single stable name so that PDQ Deploy updates the same package.
 

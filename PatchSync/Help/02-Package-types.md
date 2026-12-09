@@ -37,6 +37,10 @@ The signature options work as for Url. Web packages are only downloaded again wh
 
 Mirrors the ClamAV virus definitions with ClamAV's own cvdupdate tool. It needs Python and pip install cvdupdate on the internet-connected PC. The Command field is the path to cvdupdate if it is not on the PATH. The databases are kept under Repo\Direct\ClamAV-Databases and nothing is written to your user profile. See the ClamAV and Sheep Dip page for how to use them.
 
+## Office
+
+Builds a customised Office installer with the Office Deployment Tool and your own config.xml, so it is the same every time. See the Customised Office installer page.
+
 ## Install switches and the PDQ export
 
 For every type, Install switches is the silent-install command line used for the PDQ Deploy export, and Leave out of the PDQ export hides tools that are not installers. See the PDQ Deploy page.
