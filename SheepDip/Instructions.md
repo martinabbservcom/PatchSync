@@ -22,7 +22,7 @@ Nothing here is affiliated with or endorsed by ClamAV, Cisco or Microsoft. A cle
 
 ## 1.2 Get the virus definitions (on the internet-connected PC)
 
-1. Install Python and run: pip install cvdupdate
+1. Nothing to install: PatchSync carries its own Python and cvdupdate for this.
 2. In PatchSync, set the ClamAV-Databases package to Enabled, click Check for updates, then Download selected.
 3. The definitions are in Repo\Latest\ClamAV-Databases\db and the hashes are in Repo\Latest\manifest.json. Copy the whole Repo\Latest folder.
 

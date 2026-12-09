@@ -151,7 +151,8 @@ public sealed class MainViewModel : Observable
         _savedJson = Snapshot();
         var today = DateTime.Today;
         Month = PatchTuesday.CycleMonth(today);
-        foreach (var r in Rows) _service.LoadIntegrity(r, Month);
+        SortRows();
+        foreach (var r in Rows) { _service.LoadIntegrity(r, Month); if (r.IsManual) r.ManualFolder = _service.FolderFor(r); }
         var next = PatchTuesday.Next(today);
         NextText = $"Cycle {Month}   |   Next Patch Tuesday: {next:dddd d MMMM yyyy} ({(next - today).Days} days)";
 
@@ -163,8 +164,8 @@ public sealed class MainViewModel : Observable
         DownloadOutdatedCommand = Cmd(DownloadOrStop, needsIdle: false);
         ExportPdqCommand = Cmd(() => { ExportPdq(); return Task.CompletedTask; });
         SaveCommand = Cmd(() => { Save(); return Task.CompletedTask; });
-        AddCommand = Cmd(() => { var nr = new PatchRow { Name = "New-Package", Query = "{YYYY-MM} ", Exclude = "Preview|Dynamic" }; Rows.Add(nr); WatchEnabled(nr); return Task.CompletedTask; });
-        RemoveCommand = Cmd(() => { if (SelectedRow is not null) Rows.Remove(SelectedRow); return Task.CompletedTask; });
+        AddCommand = Cmd(() => { var nr = new PatchRow { Name = "New-Package", Query = "{YYYY-MM} ", Exclude = "Preview|Dynamic" }; Rows.Add(nr); WatchEnabled(nr); EnabledSummaryChanged?.Invoke(); return Task.CompletedTask; });
+        RemoveCommand = Cmd(() => { if (SelectedRow is not null) { Rows.Remove(SelectedRow); EnabledSummaryChanged?.Invoke(); } return Task.CompletedTask; });
         VerifyHashCommand = Cmd(async () =>
         {
             if (SelectedRow is null) return;
@@ -235,6 +236,21 @@ public sealed class MainViewModel : Observable
     public async Task DownloadRowAsync(PatchRow row)
     {
         if (IsBusy) { MessageBox.Show("Something is already running. Wait for it to finish first.", "Download"); return; }
+        if (row.IsManual)
+        {
+            var folder = _service.FolderFor(row);
+            var note = string.IsNullOrWhiteSpace(row.Notes) ? "" : "\n\n" + row.Notes;
+            if (MessageBox.Show($"{row.Name} cannot be downloaded automatically.\n\nOpen its download page{(string.IsNullOrWhiteSpace(row.WantVersion) ? "" : $" (you need {row.WantVersion})")} and the folder to save the file in?\n\n{folder}{note}",
+                    "Download manually", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes) return;
+            try
+            {
+                Directory.CreateDirectory(folder);
+                if (!string.IsNullOrWhiteSpace(row.Url)) Process.Start(new ProcessStartInfo(row.Url) { UseShellExecute = true });
+                Process.Start("explorer.exe", folder);
+            }
+            catch (Exception ex) { Append("Could not open it: " + ex.Message); }
+            return;
+        }
         var what = row.IsClam ? "update the ClamAV virus databases"
             : row.IsOffice ? "download the customised Office installer (this is several GB and can take a long while)"
             : $"download the latest {row.Name}";
@@ -257,12 +273,94 @@ public sealed class MainViewModel : Observable
         catch (Exception ex) { Append("PDQ export failed: " + ex.Message); MessageBox.Show(ex.Message, "Export to PDQ"); }
     }
 
-    // Ticking or unticking On saves the list straight away.
+    bool _bulk;
+    /// <summary>Raised when the number of ticked rows changes, so the Tick all box in the header can follow.</summary>
+    public event Action? EnabledSummaryChanged;
+    /// <summary>true = every row is ticked, false = none, null = some.</summary>
+    public bool? AllEnabledState => Rows.Count > 0 && Rows.All(r => r.Enabled) ? true : Rows.Any(r => r.Enabled) ? null : false;
+
+    /// <summary>The Tick all box in the On column header.</summary>
+    public void SetAllEnabled(bool on)
+    {
+        _bulk = true;
+        try { foreach (var r in Rows) r.Enabled = on; }
+        finally { _bulk = false; }
+        SortRows();
+        SaveIfChanged();
+        EnabledSummaryChanged?.Invoke();
+    }
+
+    // ---- Order of the list: ticked rows A-Z, then unticked rows A-Z; a sub-row stays under its parent ----
+    static readonly System.Globalization.CompareInfo Cmp = System.Globalization.CultureInfo.InvariantCulture.CompareInfo;
+    static readonly Comparer<string> TextOrder = Comparer<string>.Create((a, b) => Cmp.Compare(a, b, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.NumericOrdering));
+    System.Windows.Threading.DispatcherTimer? _sortTimer;
+
+    /// <summary>Sorts a moment after the last tick, so rows do not jump about while you are still clicking down the list.</summary>
+    void ScheduleSort()
+    {
+        _sortTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        _sortTimer.Tick -= SortTick; _sortTimer.Tick += SortTick;
+        _sortTimer.Stop(); _sortTimer.Start();
+    }
+    void SortTick(object? s, EventArgs e) { _sortTimer?.Stop(); SortRows(); SaveIfChanged(); }
+
+    public void SortRows()
+    {
+        var names = new HashSet<string>(Rows.Select(r => r.Name), StringComparer.OrdinalIgnoreCase);
+        bool IsSub(PatchRow r) => r.IsChild && names.Contains(r.Parent);
+        var kids = Rows.Where(IsSub).ToLookup(r => r.Parent, StringComparer.OrdinalIgnoreCase);
+        bool Ticked(PatchRow t) => t.Enabled || kids[t.Name].Any(k => k.Enabled);
+
+        var ordered = new List<PatchRow>();
+        foreach (var t in Rows.Where(r => !IsSub(r)).OrderBy(t => Ticked(t) ? 0 : 1).ThenBy(t => t.Label, TextOrder))
+        {
+            ordered.Add(t);
+            ordered.AddRange(kids[t.Name].OrderBy(k => k.Label, TextOrder));
+        }
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var cur = Rows.IndexOf(ordered[i]);
+            if (cur != i) Rows.Move(cur, i);
+        }
+    }
+
+    // Ticking or unticking On saves the list straight away; unticking a row that has files offers to delete them.
     void WatchEnabled(PatchRow row) => row.PropertyChanged += (_, e) =>
     {
         if (e.PropertyName != nameof(PatchRow.Enabled)) return;
+        EnabledSummaryChanged?.Invoke();
+        if (_bulk) return;      // Tick all / untick all: saved once at the end, no question per row
         SaveIfChanged();
+        ScheduleSort();
+        if (!row.Enabled && !IsBusy) Application.Current.Dispatcher.BeginInvoke(() => DeleteRepoFiles(row, fromUntick: true));
     };
+
+    /// <summary>Right-click "delete files", or the question after unticking a row: removes what the row has downloaded from the repository.</summary>
+    public void DeleteRepoFiles(PatchRow row, bool fromUntick)
+    {
+        if (IsBusy) { MessageBox.Show("Something is already running. Wait for it to finish first.", "Delete files"); return; }
+        var (files, bytes, items) = _service.FindRepoFiles(row);
+        if (items.Count == 0 || (files == 0 && fromUntick)) { if (!fromUntick) MessageBox.Show($"{row.Name} has nothing in the repository.", "Delete files"); return; }
+        var folders = string.Join("\n", items.Where(i => i.Folder is not null).Select(i => i.Folder));
+        var what = files == 0
+            ? "It only shares files with another package, so nothing will be removed from disk; it will just be forgotten in the repository's record."
+            : $"{files} file{(files == 1 ? "" : "s")} ({DirectClient.FormatSize(bytes)}) in:\n{folders}";
+        var head = fromUntick ? $"You switched {row.Name} off. Delete what it has downloaded from the repository?" : $"Delete what {row.Name} has downloaded from the repository?";
+        var note = row.IsManual ? "\n\nThis is a manual download: the files you saved there yourself will be deleted too." : "";
+        if (MessageBox.Show($"{head}\n\n{what}{note}\n\nThis cannot be undone.", "Delete files from the repository",
+                MessageBoxButton.YesNo, fromUntick ? MessageBoxImage.Question : MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        var failed = _service.DeleteRepoFiles(row, items);
+        Append(failed == 0 ? $"[{row.Name}] files deleted from the repository." : $"[{row.Name}] {failed} folder(s) could not be deleted (in use?); see above.");
+    }
+
+    /// <summary>Right-click "open folder".</summary>
+    public void OpenRowFolder(PatchRow row)
+    {
+        var dir = _service.RowFolder(row, Month);
+        if (!Directory.Exists(dir)) dir = RepositoryPath;
+        Directory.CreateDirectory(dir);
+        Process.Start("explorer.exe", dir);
+    }
 
     string _savedJson = "";
     string Snapshot() => System.Text.Json.JsonSerializer.Serialize(Rows.Select(r => r.ToConfig()).ToList());

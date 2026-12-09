@@ -15,6 +15,7 @@
             <sys:String>Web</sys:String>
             <sys:String>ClamAV</sys:String>
             <sys:String>Office</sys:String>
+            <sys:String>Manual</sys:String>
         </x:Array>
 
         <Style x:Key="FormLabel" TargetType="TextBlock">
@@ -110,9 +111,15 @@
 
             <!-- Package list: just what you need at a glance; everything else is in the details form below -->
             <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0" ClipToBounds="True">
-                <DataGrid x:Name="PackageGrid" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}"
+                <DataGrid x:Name="PackageGrid" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}" PreviewMouseRightButtonDown="Grid_RightClick" ContextMenuOpening="Grid_ContextMenuOpening"
                           AutoGenerateColumns="False" HorizontalScrollBarVisibility="Auto" CanUserAddRows="False" CanUserDeleteRows="False"
                           HeadersVisibility="Column" GridLinesVisibility="Horizontal" SelectionMode="Single">
+                    <DataGrid.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Open its folder" Click="OpenFolder_Click"/>
+                            <MenuItem Header="Delete downloaded files from the repository..." Click="DeleteFiles_Click"/>
+                        </ContextMenu>
+                    </DataGrid.ContextMenu>
                     <DataGrid.RowStyle>
                         <Style TargetType="DataGridRow">
                             <Style.Triggers>
@@ -125,7 +132,11 @@
                         </Style>
                     </DataGrid.RowStyle>
                     <DataGrid.Columns>
-                        <DataGridTemplateColumn Header="On" Width="44" MinWidth="44">
+                        <DataGridTemplateColumn Width="66" MinWidth="66">
+                            <DataGridTemplateColumn.Header>
+                                <CheckBox x:Name="AllBox" Content="On" Click="AllBox_Click" VerticalContentAlignment="Center"
+                                          ToolTip="Tick all rows, or untick them all."/>
+                            </DataGridTemplateColumn.Header>
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <!-- a real CheckBox in the cell, so one click ticks it (the stock check box column needs a click to select the cell first) -->
@@ -302,6 +313,11 @@
                                                 <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"/>
                                             </DockPanel>
                                             <DockPanel Style="{StaticResource FormRow}">
+                                                <TextBlock Style="{StaticResource FormLabel}" Text="Display name"/>
+                                                <TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"
+                                                         ToolTip="Optional. The name shown and sorted by in the list. The Name above is still used for folders and PDQ packages."/>
+                                            </DockPanel>
+                                            <DockPanel Style="{StaticResource FormRow}">
                                                 <TextBlock Style="{StaticResource FormLabel}" Text="Shown under"/>
                                                 <TextBox Text="{Binding Parent, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"
                                                          ToolTip="Optional. The name of another package; this row is indented beneath it in the list, for example a .NET update under its operating system."/>
@@ -355,6 +371,34 @@
                                                 <DockPanel Style="{StaticResource FormRow}">
                                                     <TextBlock Style="{StaticResource FormLabel}" Text="URL template"/>
                                                     <TextBox Text="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource FormRow}">
+                                                    <TextBlock Style="{StaticResource FormLabel}" Text="Link on that page"/>
+                                                    <TextBox Text="{Binding LinkPageRegex, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"
+                                                             ToolTip="Optional. If the link above leads to a page that holds the real, short-lived file link, a regex that finds it (first capture group)."/>
+                                                </DockPanel>
+                                            </StackPanel>
+
+                                            <StackPanel Visibility="{Binding IsManual, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Style="{StaticResource FormHint}"
+                                                           Text="This one cannot be downloaded automatically (it needs a login or a form). Use the download arrow to open its page and folder, save the file in the folder below, then Check. It turns green when a file is there (and its name contains the version you set)."/>
+                                                <DockPanel Style="{StaticResource FormRow}">
+                                                    <TextBlock Style="{StaticResource FormLabel}" Text="Download page"/>
+                                                    <TextBox Text="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource FormRow}">
+                                                    <TextBlock Style="{StaticResource FormLabel}" Text="Save the file in"/>
+                                                    <TextBox Text="{Binding ManualFolder, Mode=OneWay}" IsReadOnly="True" Style="{StaticResource FieldTextBox}" Padding="8,5"/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource FormRow}">
+                                                    <TextBlock Style="{StaticResource FormLabel}" Text="Version needed"/>
+                                                    <TextBox Text="{Binding WantVersion, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"
+                                                             ToolTip="Optional, for example 16.6.1.5. A file whose name contains this counts as the right one."/>
+                                                </DockPanel>
+                                                <DockPanel Style="{StaticResource FormRow}">
+                                                    <TextBlock Style="{StaticResource FormLabel}" Text="Notes"/>
+                                                    <TextBox Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"
+                                                             ToolTip="Anything to remember: which login, which file to pick."/>
                                                 </DockPanel>
                                             </StackPanel>
 

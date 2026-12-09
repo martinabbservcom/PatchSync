@@ -35,11 +35,26 @@ The signature options work as for Url. Web packages are only downloaded again wh
 
 ## ClamAV
 
-Mirrors the ClamAV virus definitions with ClamAV's own cvdupdate tool. It needs Python and pip install cvdupdate on the internet-connected PC. The Command field is the path to cvdupdate if it is not on the PATH. The databases are kept under Repo\Direct\ClamAV-Databases and nothing is written to your user profile. See the ClamAV and Sheep Dip page for how to use them.
+Mirrors the ClamAV virus definitions with ClamAV's own cvdupdate tool. PatchSync carries its own copy of Python and cvdupdate, so nothing needs installing: the first update unpacks it into your profile (under AppData\Local\PatchSync\tools) and runs it from there. The log names the versions used. Leave Command blank for this. Set Command only to use a different cvdupdate of your own. The databases are kept under Repo\Latest\ClamAV-Databases and nothing is written to your user profile. See the ClamAV and Sheep Dip page for how to use them.
 
 ## Office
 
 Builds a customised Office installer with the Office Deployment Tool and your own config.xml, so it is the same every time. See the Customised Office installer page.
+
+## Manual
+
+For downloads that cannot be automated because they need a login or a form (the Omnissa, Broadcom and HYCU portals, for example). The row keeps the link, the folder to save the file in and what to do:
+
+- Download page: the link to open. Click the download arrow on the row to open it in your browser together with the folder.
+- Save the file in: Repo\Latest\<Name>. The row shows this folder in Package details.
+- Version needed: optional. A file in the folder whose name contains it turns the row green; any other file leaves it amber with "need <version>".
+- Notes: anything to remember, such as which login to use.
+
+Click Check for updates after saving the file. PatchSync records its hash like any other download, and the folder is carried across with the rest of the repository.
+
+## Web: a link on a second page
+
+Some vendors link to a page that holds the real, short-lived file link (WinSCP does). Link on that page is a regular expression that finds the real link there. When a page lists several versions, the highest one is used.
 
 ## Install switches and the PDQ export
 
@@ -47,7 +62,7 @@ For every type, Install switches is the silent-install command line used for the
 
 ## Editing config.json by hand
 
-The form edits config.json for you, but the file can also be edited directly while the app is closed. The package fields are Name, Enabled, Type, Query, Include, Exclude, Url, VerifySignature, SignerName, VersionUrl, VersionRegex, DownloadRegex, Command, InstallArgs, PdqSkip, ExpectedHash and HashUrl. RepositoryPath and PdqSourcePath sit at the top of the file.
+The form edits config.json for you, but the file can also be edited directly while the app is closed. The package fields are Name, Enabled, Type, Query, Include, Exclude, Url, VerifySignature, SignerName, VersionUrl, VersionRegex, DownloadRegex, LinkPageRegex, Command, InstallArgs, PdqSkip, ExpectedHash, HashUrl, ConfigFile, Notes and WantVersion. RepositoryPath and PdqSourcePath sit at the top of the file.
 
 ## Choosing the right .NET Framework package
 

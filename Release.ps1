@@ -6,7 +6,9 @@
 .DESCRIPTION
   1. Reads the version from PatchSync\PatchSync.csproj (<Version>) and uses tag v<Version>.
   2. Refuses to continue if the working tree has uncommitted changes or the release already exists.
-  3. Publishes a single-file, self-contained win-x64 exe into .\publish and writes PatchSync.exe.sha256
+  3. Runs Tools\Build-Tools.ps1 first, which updates the embedded Python + cvdupdate if newer ones exist (a changed
+     Tools\bundle.json then has to be committed before the release can continue).
+  3b. Publishes a single-file, self-contained win-x64 exe into .\publish and writes PatchSync.exe.sha256
      (the running app verifies this file before it replaces itself during a self-update).
   4. Pushes the branch and creates the release with gh, attaching both files.
   Requires: dotnet SDK, git, and the GitHub CLI (gh) signed in with rights to the repository.
@@ -35,6 +37,11 @@ if ($csproj -notmatch '<Version>(\d+\.\d+\.\d+)</Version>') { throw 'No <Version
 $version = $Matches[1]; $tag = "v$version"
 Write-Host "Releasing $tag"
 
+# The app embeds its own Python + cvdupdate: make sure they are the latest before every release (rebuilds only when something is newer).
+& (Join-Path $PSScriptRoot 'Tools\Build-Tools.ps1')
+$tools = Get-Content (Join-Path $PSScriptRoot 'Tools\bundle.json') -Raw | ConvertFrom-Json
+Write-Host "Built-in tools: Python $($tools.python), cvdupdate $($tools.cvdupdate)"
+
 if (git status --porcelain) { throw 'Uncommitted changes: commit them first so the tag matches the build.' }
 if (-not $DryRun) {
     $exists = ((Invoke-Tool gh release view $tag) -eq 0)
@@ -56,7 +63,7 @@ if ($DryRun) { Write-Host 'Dry run: nothing pushed or published.'; return }
 
 if ((Invoke-Tool git push) -ne 0) { throw 'git push failed' }
 $notesFile = Join-Path ([IO.Path]::GetTempPath()) "patchsync-notes-$tag.md"
-$footer = '`PatchSync.exe.sha256` is the SHA256 of `PatchSync.exe`. Not affiliated with any vendor or product. MIT licensed, no warranty.'
+$footer = "Built-in tools for the ClamAV mirror: Python $($tools.python), cvdupdate $($tools.cvdupdate).`n`n" + '`PatchSync.exe.sha256` is the SHA256 of `PatchSync.exe`. Not affiliated with any vendor or product. MIT licensed, no warranty.'
 [IO.File]::WriteAllText($notesFile, $Notes + "`n`n" + $footer + "`n")
 if ((Invoke-Tool gh release create $tag 'publish\PatchSync.exe' 'publish\PatchSync.exe.sha256' --title "PatchSync $tag" --notes-file $notesFile) -ne 0) { throw 'gh release create failed' }
 Remove-Item $notesFile -ErrorAction SilentlyContinue

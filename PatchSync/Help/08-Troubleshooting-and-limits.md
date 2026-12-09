@@ -12,7 +12,7 @@ The vendor sent an HTML page, often a download landing page or a block. Use a di
 
 ## A download is refused or returns 403
 
-Some vendors block generic download clients. ClamAV's content network does, which is why the definitions are mirrored with ClamAV's own cvdupdate tool. PatchSync does not pretend to be a browser.
+Some vendors block generic download clients. ClamAV's content network does, which is why the definitions are mirrored with ClamAV's own cvdupdate tool (built into PatchSync, together with a private copy of Python). PatchSync does not pretend to be a browser.
 
 ## Web package says it could not find the version
 

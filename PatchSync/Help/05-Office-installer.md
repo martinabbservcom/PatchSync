@@ -10,17 +10,17 @@ Office installers are several gigabytes, so the default Office-Installer row is 
 2. The first time, click the row's down-arrow button. If there is no config.xml yet, PatchSync writes a default one and stops, so nothing big is downloaded with the wrong settings. Edit that file to what you need. Use Save Office config.xml below to get a copy of the default.
 3. Click the down-arrow button again and confirm. PatchSync downloads setup.exe (and checks that Microsoft signed it), copies your config.xml next to it, and runs the same command you would run by hand:
 
-    setup.exe /download config.xml
+    setup.exe /download <your config file>
 
 4. The Log notes every 30 seconds that it is still going. setup.exe shows no progress of its own and the main file is created at full size straight away, so folder size is not a guide. A typical download is a few GB and takes around ten minutes on a good connection. When it finishes the status is green.
 
-The result is one folder, Repo\Latest\Office-Installer\, holding setup.exe, config.xml, Install-Office.cmd and an Office folder with the downloaded files. Carry the whole folder across.
+The result is one folder, Repo\Latest\Office-Installer\, holding setup.exe, your config file (under its own name, for example config.plexsys.xml), Install-Office.cmd and an Office folder with the downloaded files. Carry the whole folder across.
 
 ## Installing on the air-gapped network
 
 On the target PC, or from a deployment tool such as PDQ Deploy, run this in that folder, elevated:
 
-    setup.exe /configure config.xml
+    setup.exe /configure <your config file>
 
 Install-Office.cmd in the same folder runs exactly that line. In PDQ Deploy make a package with one Command step and the folder on a share as the working directory. PatchSync leaves Office out of its PDQ export, because the files are not a single installer.
 

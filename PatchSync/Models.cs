@@ -46,6 +46,10 @@ public sealed class TargetConfig
     public string HashUrl { get; set; } = "";        // integrity: a vendor checksum page or file to read the hash from
     public string ConfigFile { get; set; } = "";     // Type=Office: the Office Deployment Tool config.xml to use (blank = office-config.xml in the data folder)
     public string Parent { get; set; } = "";         // list only: show this package indented under another one (for example .NET under its OS)
+    public string LinkPageRegex { get; set; } = "";  // Type=Web: the link found above is a page; this finds the real file link on it (first capture group)
+    public string Notes { get; set; } = "";          // Type=Manual: what to do (login, which file ...)
+    public string WantVersion { get; set; } = "";    // Type=Manual: a file whose name contains this is the one you need
+    public string Title { get; set; } = "";          // list only: the name shown (and sorted by) when it should read better than Name, for example "Microsoft Windows 11 24H2"
 }
 
 public sealed class AppConfig
@@ -60,6 +64,7 @@ public sealed class AppConfig
 
     public static AppConfig Load(string path)
     {
+        var created = !File.Exists(path);
         if (!File.Exists(path))
         {
             // First run: write the default package list that ships inside the exe.
@@ -79,8 +84,66 @@ public sealed class AppConfig
         var cfg = File.Exists(path) ? JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), Opts) ?? new() : new();
         // Relative repository paths (the default is "Repo") are resolved next to the exe.
         cfg.RepositoryPath = Path.GetFullPath(string.IsNullOrWhiteSpace(cfg.RepositoryPath) ? "Repo" : cfg.RepositoryPath, AppPaths.DataDir);
-        if (cfg.FixTypes() > 0 && File.Exists(path)) { try { cfg.Save(path); } catch { } }
+        var changed = cfg.FixTypes() + cfg.AddNewDefaults(created) + cfg.FillTitles();
+        if (changed > 0 && File.Exists(path)) { try { cfg.Save(path); } catch { } }
         return cfg;
+    }
+
+    /// <summary>Readable names for the operating-system rows of the built-in list (only filled in where you have not set a name yourself).</summary>
+    static readonly Dictionary<string, string> BuiltInTitles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Win11-24H2"] = "Microsoft Windows 11 24H2", ["Win11-25H2"] = "Microsoft Windows 11 25H2", ["Win11-26H2"] = "Microsoft Windows 11 26H2",
+        ["Server2022"] = "Microsoft Windows Server 2022", ["Server2025"] = "Microsoft Windows Server 2025",
+        ["Win11-24H2-DotNet"] = ".NET Framework update",
+        ["Server2022-DotNet-35-48-481"] = ".NET Framework 3.5, 4.8 and 4.8.1", ["Server2022-DotNet-35-48"] = ".NET Framework 3.5 and 4.8",
+        ["Server2022-DotNet-35-481"] = ".NET Framework 3.5 and 4.8.1", ["Server2025-DotNet-35-481"] = ".NET Framework 3.5 and 4.8.1",
+    };
+
+    int FillTitles()
+    {
+        var n = 0;
+        foreach (var t in Targets)
+            if (string.IsNullOrWhiteSpace(t.Title) && BuiltInTitles.TryGetValue(t.Name, out var title)) { t.Title = title; n++; }
+        return n;
+    }
+
+    /// <summary>Names of the packages the built-in list already had before it started tracking what has been offered (1.5.5 and earlier).</summary>
+    static readonly string[] LegacyDefaults =
+    {
+        "Win11-24H2", "Win11-24H2-DotNet", "Win11-25H2", "Win11-26H2", "Server2022", "Server2022-DotNet-35-48-481", "Server2022-DotNet-35-48",
+        "Server2022-DotNet-35-481", "Server2025", "Server2025-DotNet-35-481", "Defender-Definitions", "Edge-Enterprise-x64", "ClamAV-Databases",
+        "DotNet8-DesktopRuntime-x64", "PuTTY-x64", "WinDirStat-x64", "TightVNC-2.8-x64", "KeePass-2.x", "Openfire-x64", "Office-Installer",
+    };
+
+    /// <summary>The built-in packages this list has already been offered, so a new release can add new ones without bringing back anything you removed.</summary>
+    public List<string> DefaultsSeen { get; set; } = new();
+
+    /// <summary>Adds packages that are new in this release's built-in list (switched off, so nothing big starts downloading unasked).</summary>
+    int AddNewDefaults(bool freshList)
+    {
+        using var res = typeof(AppConfig).Assembly.GetManifestResourceStream("default-config.json");
+        if (res is null) return 0;
+        AppConfig? def;
+        try { def = JsonSerializer.Deserialize<AppConfig>(new StreamReader(res).ReadToEnd(), Opts); } catch { return 0; }
+        if (def is null) return 0;
+
+        var seen = new HashSet<string>(DefaultsSeen, StringComparer.OrdinalIgnoreCase);
+        if (DefaultsSeen.Count == 0 && !freshList) foreach (var n in LegacyDefaults) seen.Add(n);
+        var added = 0;
+        foreach (var t in def.Targets)
+        {
+            if (seen.Contains(t.Name)) continue;
+            if (!freshList && !Targets.Any(x => x.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                t.Enabled = false;
+                Targets.Add(t); added++;
+                Migrated.Add($"{t.Name}: new in this version, added (switched off)");
+            }
+        }
+        var names = def.Targets.Select(t => t.Name).Concat(seen).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var listChanged = !names.OrderBy(x => x).SequenceEqual(DefaultsSeen.OrderBy(x => x), StringComparer.OrdinalIgnoreCase);
+        DefaultsSeen = names;
+        return added + (listChanged ? 1 : 0);
     }
 
     /// <summary>What was corrected by FixTypes, for the log.</summary>
@@ -89,7 +152,7 @@ public sealed class AppConfig
     /// <summary>Makes sure every package has the right Type (an older list may predate the Office type, or have a blank/unknown one).</summary>
     int FixTypes()
     {
-        string[] known = { "Catalog", "Url", "Web", "ClamAV", "Office" };
+        string[] known = { "Catalog", "Url", "Web", "ClamAV", "Office", "Manual" };
         foreach (var t in Targets)
         {
             var was = t.Type;
@@ -226,10 +289,17 @@ public sealed class PatchRow : Observable
         {
             if (!Set(ref _type, value)) return;
             // the details form shows different fields per type
-            Raise(nameof(IsCatalog)); Raise(nameof(IsUrl)); Raise(nameof(IsWeb)); Raise(nameof(IsClam)); Raise(nameof(IsOffice)); Raise(nameof(IsDownloadType));
+            Raise(nameof(IsManual)); Raise(nameof(IsCatalog)); Raise(nameof(IsUrl)); Raise(nameof(IsWeb)); Raise(nameof(IsClam)); Raise(nameof(IsOffice)); Raise(nameof(IsDownloadType));
         }
     }
-    public bool IsCatalog => !IsUrl && !IsWeb && !IsClam && !IsOffice;
+    public bool IsCatalog => !IsUrl && !IsWeb && !IsClam && !IsOffice && !IsManual;
+    public bool IsManual => Type.Equals("Manual", StringComparison.OrdinalIgnoreCase);
+    public string LinkPageRegex { get; set; } = "";
+    public string Notes { get; set; } = "";
+    string _wantVersion = "", _manualFolder = "";
+    public string WantVersion { get => _wantVersion; set => Set(ref _wantVersion, value); }
+    /// <summary>Type=Manual: the folder the downloaded file has to be saved in (shown in the details form).</summary>
+    public string ManualFolder { get => _manualFolder; set => Set(ref _manualFolder, value); }
     public bool IsOffice => Type.Equals("Office", StringComparison.OrdinalIgnoreCase);
     public string ConfigFile { get; set; } = "";
     public bool IsDownloadType => IsUrl || IsWeb;   // direct URL or vendor-page packages: signature options apply
@@ -251,7 +321,11 @@ public sealed class PatchRow : Observable
     public string Parent { get => _parent; set { if (Set(ref _parent, value)) { Raise(nameof(IsChild)); Raise(nameof(ChildMargin)); Raise(nameof(DisplayName)); } } }
     public bool IsChild => !string.IsNullOrWhiteSpace(Parent);
     public System.Windows.Thickness ChildMargin => new(IsChild ? 26 : 0, 0, 0, 0);
-    public string DisplayName => IsChild ? "\u2514 " + Name : Name;
+    string _title = "";
+    /// <summary>Optional name shown in the list instead of Name (which is also the folder name and stays put).</summary>
+    public string Title { get => _title; set { if (Set(ref _title, value)) Raise(nameof(DisplayName)); } }
+    public string Label => string.IsNullOrWhiteSpace(Title) ? Name : Title;
+    public string DisplayName => IsChild ? "\u2514 " + Label : Label;
 
     // Integrity light: green = hash matches, red = hash does not match, amber = downloaded but no hash available, grey = not downloaded.
     string _integrity = "", _integrityText = "No hash check yet";
@@ -268,12 +342,14 @@ public sealed class PatchRow : Observable
           Type = t.Type, Url = t.Url, VerifySignature = t.VerifySignature, Command = t.Command,
           VersionUrl = t.VersionUrl, VersionRegex = t.VersionRegex, DownloadRegex = t.DownloadRegex,
           SignerName = t.SignerName, InstallArgs = t.InstallArgs, PdqSkip = t.PdqSkip,
-          ExpectedHash = t.ExpectedHash, HashUrl = t.HashUrl, Parent = t.Parent, ConfigFile = t.ConfigFile };
+          ExpectedHash = t.ExpectedHash, HashUrl = t.HashUrl, Parent = t.Parent, ConfigFile = t.ConfigFile,
+          LinkPageRegex = t.LinkPageRegex, Notes = t.Notes, WantVersion = t.WantVersion, Title = t.Title };
 
     public TargetConfig ToConfig() => new()
         { Name = Name, Enabled = Enabled, Query = Query, Include = Include, Exclude = Exclude,
           Type = Type, Url = Url, VerifySignature = VerifySignature, Command = Command,
           VersionUrl = VersionUrl, VersionRegex = VersionRegex, DownloadRegex = DownloadRegex,
           SignerName = SignerName, InstallArgs = InstallArgs, PdqSkip = PdqSkip,
-          ExpectedHash = ExpectedHash, HashUrl = HashUrl, Parent = Parent, ConfigFile = ConfigFile };
+          ExpectedHash = ExpectedHash, HashUrl = HashUrl, Parent = Parent, ConfigFile = ConfigFile,
+          LinkPageRegex = LinkPageRegex, Notes = Notes, WantVersion = WantVersion, Title = Title };
 }

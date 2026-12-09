@@ -6,14 +6,14 @@
                         "Name":  "Win11-24H2",
                         "Include":  "^\\S+ Cumulative Update for Windows 11, version 24H2 for x64",
                         "Exclude":  "Preview|Dynamic|\\.NET|Setup",
-                        "Enabled":  true
+                        "Enabled":  false
                     },
                     {
                         "Query":  "{YYYY-MM} Cumulative Update for .NET Framework Windows 11 version 24H2 x64",
                         "Name":  "Win11-24H2-DotNet",
                         "Include":  "\\.NET Framework.*Windows 11, version 24H2 for x64",
                         "Exclude":  "Preview",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Parent":  "Win11-24H2"
                     },
                     {
@@ -35,14 +35,14 @@
                         "Name":  "Server2022",
                         "Include":  "Microsoft server operating system(,)? version 21H2 for x64",
                         "Exclude":  "Preview|Dynamic|\\.NET|Setup",
-                        "Enabled":  true
+                        "Enabled":  false
                     },
                     {
                         "Query":  "{YYYY-MM} Cumulative Update for .NET Framework Microsoft server operating system version 21H2 x64",
                         "Name":  "Server2022-DotNet-35-48-481",
                         "Include":  "Framework 3\\.5, 4\\.8 and 4\\.8\\.1 for Microsoft server",
                         "Exclude":  "Preview",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Parent":  "Server2022"
                     },
                     {
@@ -50,7 +50,7 @@
                         "Name":  "Server2022-DotNet-35-48",
                         "Include":  "Framework 3\\.5 and 4\\.8 for Microsoft server",
                         "Exclude":  "Preview",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Parent":  "Server2022"
                     },
                     {
@@ -58,7 +58,7 @@
                         "Name":  "Server2022-DotNet-35-481",
                         "Include":  "Framework 3\\.5 and 4\\.8\\.1 for Microsoft server",
                         "Exclude":  "Preview",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Parent":  "Server2022"
                     },
                     {
@@ -66,19 +66,19 @@
                         "Name":  "Server2025",
                         "Include":  "Microsoft server operating system(,)? version 24H2 for x64",
                         "Exclude":  "Preview|Dynamic|\\.NET|Setup",
-                        "Enabled":  true
+                        "Enabled":  false
                     },
                     {
                         "Query":  "{YYYY-MM} Cumulative Update for .NET Framework Microsoft server operating system version 24H2 x64",
                         "Name":  "Server2025-DotNet-35-481",
                         "Include":  "Framework 3\\.5 and 4\\.8\\.1 for Microsoft server operating system version 24H2",
                         "Exclude":  "Preview",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Parent":  "Server2025"
                     },
                     {
                         "Name":  "Defender-Definitions",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Type":  "Url",
                         "Url":  "https://go.microsoft.com/fwlink/?LinkID=121721\u0026arch=x64",
                         "VerifySignature":  true,
@@ -89,7 +89,7 @@
                     },
                     {
                         "Name":  "Edge-Enterprise-x64",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Type":  "Url",
                         "Url":  "https://go.microsoft.com/fwlink/?linkid=2093437",
                         "VerifySignature":  true,
@@ -111,7 +111,7 @@
                     },
                     {
                         "Name":  "DotNet8-DesktopRuntime-x64",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Type":  "Web",
                         "Url":  "https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/{version}/windowsdesktop-runtime-{version}-win-x64.exe",
                         "VerifySignature":  true,
@@ -126,7 +126,7 @@
                     },
                     {
                         "Name":  "PuTTY-x64",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Type":  "Web",
                         "Url":  "https://the.earth.li/~sgtatham/putty/latest/w64/putty-64bit-{version}-installer.msi",
                         "VerifySignature":  true,
@@ -141,7 +141,7 @@
                     },
                     {
                         "Name":  "WinDirStat-x64",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Type":  "Web",
                         "Url":  "",
                         "VerifySignature":  true,
@@ -156,7 +156,7 @@
                     },
                     {
                         "Name":  "TightVNC-2.8-x64",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Type":  "Web",
                         "Url":  "",
                         "VerifySignature":  true,
@@ -171,7 +171,7 @@
                     },
                     {
                         "Name":  "KeePass-2.x",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Type":  "Web",
                         "Url":  "",
                         "VerifySignature":  true,
@@ -186,7 +186,7 @@
                     },
                     {
                         "Name":  "Openfire-x64",
-                        "Enabled":  true,
+                        "Enabled":  false,
                         "Type":  "Web",
                         "Url":  "",
                         "VerifySignature":  false,
@@ -200,6 +200,108 @@
                         "Exclude":  ""
                     },
                     {
+                        "Name":  "PRTG-Network-Monitor",
+                        "Enabled":  false,
+                        "Type":  "Url",
+                        "Url":  "https://downloads.paessler.com/prtg/prtg_trial_b/prtg_installer.exe",
+                        "VerifySignature":  true,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "SignerName":  "Paessler",
+                        "PdqSkip":  true
+                    },
+                    {
+                        "Name":  "WinSCP",
+                        "Enabled":  false,
+                        "Type":  "Web",
+                        "Url":  "https://winscp.net/download/WinSCP-{version}-Setup.exe/download",
+                        "VerifySignature":  true,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "SignerName":  "87331519",
+                        "VersionUrl":  "https://winscp.net/eng/download.php",
+                        "VersionRegex":  "WinSCP-([\\d.]+)-Setup\\.exe",
+                        "PdqSkip":  true,
+                        "LinkPageRegex":  "(https://winscp\\.net/download/files/[^\\\"'<> ]+)"
+                    },
+
+                    {
+                        "Name":  "PDQ-Deploy",
+                        "Enabled":  false,
+                        "Type":  "Web",
+                        "Url":  "https://services.pdq.com/download/deploy-inventory/Deploy_{version}.exe",
+                        "VerifySignature":  true,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "SignerName":  "PDQ.com",
+                        "VersionUrl":  "https://www.pdq.com/releases/",
+                        "VersionRegex":  "Deploy_([\\d.]+)\\.exe",
+                        "PdqSkip":  true
+                    },
+
+                    {
+                        "Name":  "PDQ-Inventory",
+                        "Enabled":  false,
+                        "Type":  "Web",
+                        "Url":  "https://services.pdq.com/download/deploy-inventory/Inventory_{version}.exe",
+                        "VerifySignature":  true,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "SignerName":  "PDQ.com",
+                        "VersionUrl":  "https://www.pdq.com/releases/",
+                        "VersionRegex":  "Inventory_([\\d.]+)\\.exe",
+                        "PdqSkip":  true
+                    },
+
+                    {
+                        "Name":  "10ZiG-NOS-Omnissa-16.6",
+                        "Enabled":  false,
+                        "Type":  "Web",
+                        "Url":  "https://10zigbucket.s3-us-west-2.amazonaws.com/Firmware/{version}/NOS-64O_{version}.tar",
+                        "VerifySignature":  false,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "SignerName":  "",
+                        "VersionUrl":  "https://www.10zig.com/firmware/",
+                        "VersionRegex":  "Firmware/(16\\.6\\.[\\d.]+)/NOS-64O_",
+                        "PdqSkip":  true
+                    },
+
+                    {
+                        "Name":  "10ZiG-NOS-Microsoft-16.6",
+                        "Enabled":  false,
+                        "Type":  "Web",
+                        "Url":  "https://10zigbucket.s3-us-west-2.amazonaws.com/Firmware/{version}/NOS-64M_{version}.tar",
+                        "VerifySignature":  false,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "SignerName":  "",
+                        "VersionUrl":  "https://www.10zig.com/firmware/",
+                        "VersionRegex":  "Firmware/(16\\.6\\.[\\d.]+)/NOS-64M_",
+                        "PdqSkip":  true
+                    },
+
+                    {
+                        "Name":  "10ZiG-Manager",
+                        "Enabled":  false,
+                        "Type":  "Web",
+                        "Url":  "https://10zigbucket.s3-us-west-2.amazonaws.com/Downloads/Managerv5/MgrSetup_v{version}.exe",
+                        "VerifySignature":  false,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "SignerName":  "",
+                        "VersionUrl":  "https://www.10zig.com/10zig-manager-download-instructions/",
+                        "VersionRegex":  "MgrSetup_v([\\d.]+)\\.exe",
+                        "PdqSkip":  true
+                    },
+                    {
                         "Name":  "Office-Installer",
                         "Enabled":  false,
                         "Type":  "Office",
@@ -211,6 +313,83 @@
                         "Include":  "",
                         "Exclude":  "",
                         "ConfigFile":  ""
+                    },
+                    {
+                        "Name":  "Horizon-Omnissa",
+                        "Enabled":  false,
+                        "Type":  "Manual",
+                        "Url":  "https://customerconnect.omnissa.com/downloads/#all_products",
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "Notes":  "Omnissa Customer Connect: sign in and pick the Horizon client or agent you need.",
+                        "PdqSkip":  true
+                    },
+                    {
+                        "Name":  "VMware-Broadcom",
+                        "Enabled":  false,
+                        "Type":  "Manual",
+                        "Url":  "https://support.broadcom.com/group/ecx/my-dashboard",
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "Notes":  "Broadcom support portal: sign in, then open the VMware downloads.",
+                        "PdqSkip":  true
+                    },
+                    {
+                        "Name":  "HYCU-Releases",
+                        "Enabled":  false,
+                        "Type":  "Manual",
+                        "Url":  "https://downloads.hycu.com/download-portal/releases",
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "Notes":  "HYCU download portal: sign in and pick the release.",
+                        "PdqSkip":  true
+                    },
+                    {
+                        "Name":  "HYCU-Licensing",
+                        "Enabled":  false,
+                        "Type":  "Manual",
+                        "Url":  "https://licensing.hycu.com/overview",
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "Notes":  "HYCU licensing portal: sign in to get licences (not a file).",
+                        "PdqSkip":  true
+                    },
+                    {
+                        "Name":  "Cisco-Switches",
+                        "Enabled":  false,
+                        "Type":  "Manual",
+                        "Url":  "",
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "Notes":  "No link recorded yet: paste the Cisco download page here.",
+                        "PdqSkip":  true
+                    },
+                    {
+                        "Name":  "Dell-PowerEdge",
+                        "Enabled":  false,
+                        "Type":  "Manual",
+                        "Url":  "",
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "Notes":  "No link recorded yet: paste the Dell download page here.",
+                        "PdqSkip":  true
+                    },
+                    {
+                        "Name":  "Dell-Clients",
+                        "Enabled":  false,
+                        "Type":  "Manual",
+                        "Url":  "",
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "Notes":  "No link recorded yet (marked TBC in the original list): paste the Dell page here.",
+                        "PdqSkip":  true
                     }
                 ],
     "PdqSourcePath":  ""

@@ -22,6 +22,7 @@ public sealed class PatchService
         row.LastChecked = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
         if (row.IsClam) { await CheckClamAsync(row); return; }
         if (row.IsOffice) { CheckOffice(row); return; }
+        if (row.IsManual) { await CheckManualAsync(row, ct); return; }
         if (row.IsUrl || row.IsWeb) { await CheckUrlAsync(row, ct); return; }
         try
         {
@@ -358,18 +359,22 @@ public sealed class PatchService
                 if (!File.Exists(setup)) throw new InvalidOperationException("The Office Deployment Tool did not contain setup.exe.");
             }
             var work = Path.GetDirectoryName(setup)!;
-            File.Copy(cfg, Path.Combine(work, "config.xml"), true);
+            // the config keeps its own name beside setup.exe, so several configs are easy to tell apart
+            var cfgName = Path.GetFileName(cfg); var cfgArg = cfgName.Contains(' ') ? $"\"{cfgName}\"" : cfgName;
+            var oldCopy = Path.Combine(work, "config.xml");
+            if (!cfgName.Equals("config.xml", StringComparison.OrdinalIgnoreCase) && File.Exists(oldCopy)) File.Delete(oldCopy);   // from an earlier version of PatchSync
+            File.Copy(cfg, Path.Combine(work, cfgName), true);
             Log($"[{row.Name}] using config {cfg}");
-            Log($"[{row.Name}] running: setup.exe /download config.xml   (several GB; this takes a while)");
-            await RunProcessAsync(setup, "/download config.xml", work, ct, Path.Combine(work, "Office"), row, PreviousBytes(row));
+            Log($"[{row.Name}] running: setup.exe /download {cfgArg}   (several GB; this takes a while)");
+            await RunProcessAsync(setup, $"/download {cfgArg}", work, ct, Path.Combine(work, "Office"), row, PreviousBytes(row));
 
             var data = Path.Combine(work, "Office", "Data");
             if (!Directory.Exists(data) || !Directory.EnumerateFiles(data, "*", SearchOption.AllDirectories).Any())
                 throw new InvalidOperationException("setup.exe finished but no Office files were downloaded. Check the product, channel and language in config.xml.");
-            File.WriteAllText(Path.Combine(work, "Install-Office.cmd"), "@echo off\r\ncd /d \"%~dp0\"\r\nsetup.exe /configure config.xml\r\n");
+            File.WriteAllText(Path.Combine(work, "Install-Office.cmd"), $"@echo off\r\ncd /d \"%~dp0\"\r\nsetup.exe /configure {cfgArg}\r\n");
 
             var files = new List<ManifestFile>();
-            foreach (var f in new[] { setup, Path.Combine(work, "config.xml"), Path.Combine(work, "Install-Office.cmd") })
+            foreach (var f in new[] { setup, Path.Combine(work, cfgName), Path.Combine(work, "Install-Office.cmd") })
             {
                 await using var fs = File.OpenRead(f);
                 files.Add(new ManifestFile { File = Path.GetRelativePath(dir, f), SHA256 = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)), Bytes = new FileInfo(f).Length });
@@ -377,14 +382,14 @@ public sealed class PatchService
             var manifest = Manifest.Load(DirectDir);
             manifest.Entries[row.Name] = new ManifestEntry
             {
-                Title = "Office installer customised with config.xml", Folder = row.Name, Files = files, Downloaded = DateTime.Now.ToString("s"),
+                Title = $"Office installer customised with {cfgName}", Folder = row.Name, Files = files, Downloaded = DateTime.Now.ToString("s"),
                 KB = DateTime.Now.ToString("yyyy-MM") + "-" + FileStamp(cfg),
             };
             await VerifyIntegrityAsync(row, DirectDir, manifest.Entries[row.Name], ct);
             manifest.Save(DirectDir);
             Log($"[{row.Name}] done: {DirectClient.FormatSize(DirSize(Path.Combine(work, "Office")))} of Office files.");
             Log($"[{row.Name}] Carry this folder across: {work}");
-            Log($"[{row.Name}] On the target PC run setup.exe /configure config.xml (or Install-Office.cmd) from that folder.");
+            Log($"[{row.Name}] On the target PC run setup.exe /configure {cfgArg} (or Install-Office.cmd) from that folder.");
             LogIntegrity(row, manifest.Entries[row.Name]);
             await CheckAsync(row, "", ct);
         }
@@ -459,12 +464,19 @@ public sealed class PatchService
             var tool = Path.Combine(root, "cvdupdate");
             var cfg = Path.Combine(tool, "config.json");
             Directory.CreateDirectory(db); Directory.CreateDirectory(Path.Combine(tool, "logs"));
-            var cmd = string.IsNullOrWhiteSpace(row.Command) ? "cvdupdate" : row.Command;
+            // A Command set on the row wins; otherwise the Python built into PatchSync; otherwise cvdupdate on the PATH.
+            var cmd = row.Command; string[] lead = Array.Empty<string>();
+            if (string.IsNullOrWhiteSpace(cmd))
+            {
+                var py = EmbeddedTools.PythonExe();
+                if (py is not null) { cmd = py; lead = new[] { "-m", "cvdupdate" }; Log($"[{row.Name}] using the built-in {EmbeddedTools.Description}"); }
+                else cmd = "cvdupdate";
+            }
 
             if (!File.Exists(cfg))   // keep all cvdupdate state in the repository, not in the user profile
-                await RunToolAsync(cmd, new[] { "config", "set", "-c", cfg, "-d", db, "-l", Path.Combine(tool, "logs") }, ct);
+                await RunToolAsync(cmd, lead.Concat(new[] { "config", "set", "-c", cfg, "-d", db, "-l", Path.Combine(tool, "logs") }).ToArray(), ct);
             Log($"[{row.Name}] running cvdupdate update ...");
-            await RunToolAsync(cmd, new[] { "update", "-c", cfg }, ct);
+            await RunToolAsync(cmd, lead.Concat(new[] { "update", "-c", cfg }).ToArray(), ct);
 
             var files = new List<ManifestFile>();
             foreach (var f in Directory.EnumerateFiles(db).Where(f => f.EndsWith(".cvd", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".cld", StringComparison.OrdinalIgnoreCase)))
@@ -499,11 +511,12 @@ public sealed class PatchService
         var psi = new ProcessStartInfo(command)
             { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
+        psi.Environment["PYTHONUTF8"] = "1"; psi.Environment["PYTHONIOENCODING"] = "utf-8";
         Process p;
         try { p = Process.Start(psi)!; }
         catch (System.ComponentModel.Win32Exception)
         {
-            throw new InvalidOperationException($"Could not run '{command}'. Install ClamAV's mirror tool with 'pip install cvdupdate', " +
+            throw new InvalidOperationException($"Could not run '{command}'. This build has no built-in Python, so install ClamAV's mirror tool with 'pip install cvdupdate', " +
                 "or set this package's Command to the full path of cvdupdate.exe.");
         }
         using (p)
@@ -521,6 +534,11 @@ public sealed class PatchService
     {
         if (row.IsClam) { await DownloadClamAsync(row, ct); return; }
         if (row.IsOffice) { await DownloadOfficeAsync(row, ct); return; }
+        if (row.IsManual)
+        {
+            Log($"[{row.Name}] is a manual download: get it from {(string.IsNullOrWhiteSpace(row.Url) ? "the vendor" : row.Url)} and save it in {ManualDir(row)}");
+            await CheckManualAsync(row, ct); return;
+        }
         if (row.IsUrl || row.IsWeb) { await DownloadUrlAsync(row, ct); return; }
         try
         {
@@ -608,9 +626,13 @@ public sealed class PatchService
             throw new InvalidOperationException("Type=Web needs VersionUrl and VersionRegex.");
 
         var page = await _direct.GetStringAsync(row.VersionUrl, ct);
-        var vm = Regex.Match(page, row.VersionRegex);
-        if (!vm.Success || vm.Groups.Count < 2)
+        // Several matches (a page listing old and new releases): the highest version wins.
+        var all = Regex.Matches(page, row.VersionRegex).Where(m => m.Success && m.Groups.Count >= 2).ToList();
+        if (all.Count == 0)
             throw new InvalidOperationException("Could not find a version on the vendor page (its layout may have changed).");
+        var vm = all[0];
+        foreach (var m in all.Skip(1))
+            if (Version.TryParse(m.Groups[1].Value, out var a) && Version.TryParse(vm.Groups[1].Value, out var b) && a > b) vm = m;
         var version = vm.Groups[1].Value;
 
         string url;
@@ -626,7 +648,140 @@ public sealed class PatchService
             if (string.IsNullOrWhiteSpace(row.Url)) throw new InvalidOperationException("Type=Web needs Url (with {version}) or DownloadRegex.");
             url = row.Url.Replace("{version}", version).Replace("{version_}", version.Replace('.', '_'));
         }
-        return (url, version);
+        return (await FollowLinkPageAsync(row, url, ct), version);
+    }
+
+    // Some vendors link to a page that holds the real, short-lived file link (WinSCP): read the page and pick the link out of it.
+    async Task<string> FollowLinkPageAsync(PatchRow row, string url, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(row.LinkPageRegex)) return url;
+        var page = await _direct.GetStringAsync(url, ct);
+        var m = Regex.Match(page, row.LinkPageRegex);
+        if (!m.Success) throw new InvalidOperationException("Could not find the file link on the download page (its layout may have changed).");
+        var raw = System.Net.WebUtility.HtmlDecode(m.Groups.Count > 1 ? m.Groups[1].Value : m.Value);
+        return new Uri(new Uri(url), raw).AbsoluteUri;
+    }
+
+    // ---- Deleting what a row has downloaded ----
+    public sealed record RepoItem(string ManifestDir, string? Folder);
+
+    bool InsideRepo(string path)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(RepositoryPath)) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The folder a row's files live in: this month's folder for catalog rows, otherwise Latest\&lt;Name&gt;.</summary>
+    public string RowFolder(PatchRow row, string month) => row.IsCatalog ? Path.Combine(MonthDir(month), row.Name) : Path.Combine(DirectDir, row.Name);
+
+    /// <summary>Finds everything the row has downloaded, in every month and in Latest. A folder another row shares (the same update fetched once for two rows) is left alone.</summary>
+    public (int Files, long Bytes, List<RepoItem> Items) FindRepoFiles(PatchRow row)
+    {
+        var items = new List<RepoItem>(); int count = 0; long bytes = 0;
+        if (string.IsNullOrWhiteSpace(row.Name) || row.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || !Directory.Exists(RepositoryPath)) return (0, 0, items);
+
+        void Consider(string dir)
+        {
+            if (!Directory.Exists(dir)) return;
+            var m = Manifest.Load(dir);
+            var has = m.Entries.TryGetValue(row.Name, out var e);
+            var folderName = has && !string.IsNullOrWhiteSpace(e!.Folder) ? e.Folder : row.Name;
+            var full = Path.Combine(dir, folderName);
+            var shared = has && m.Entries.Any(kv => kv.Key != row.Name && kv.Value.Folder == e!.Folder);
+            var folder = Directory.Exists(full) && !shared && InsideRepo(full) ? full : null;
+            if (!has && folder is null) return;
+            if (folder is not null)
+                foreach (var f in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)) { count++; bytes += new FileInfo(f).Length; }
+            items.Add(new RepoItem(dir, folder));
+        }
+        Consider(DirectDir);
+        foreach (var d in Directory.GetDirectories(RepositoryPath).OrderBy(x => x))
+            if (Regex.IsMatch(Path.GetFileName(d), @"^\d{4}-\d{2}$")) Consider(d);
+        return (count, bytes, items);
+    }
+
+    /// <summary>Deletes the files found by FindRepoFiles and forgets them in the manifests. Returns how many folders could not be removed.</summary>
+    public int DeleteRepoFiles(PatchRow row, List<RepoItem> items)
+    {
+        var failed = 0;
+        foreach (var it in items)
+        {
+            if (it.Folder is not null)
+            {
+                try { Directory.Delete(it.Folder, true); Log($"[{row.Name}] deleted {it.Folder}"); }
+                catch (Exception ex) { failed++; Log($"[{row.Name}] could not delete {it.Folder}: {ex.Message}"); }
+            }
+            var m = Manifest.Load(it.ManifestDir);
+            if (m.Entries.Remove(row.Name)) m.Save(it.ManifestDir);
+        }
+        row.RepoKb = ""; row.Size = ""; ShowIntegrity(row, null);
+        row.Status = PatchStatus.Unchecked; row.StatusText = "Files deleted";
+        return failed;
+    }
+
+    // ---- Manual downloads: the file cannot be fetched automatically (login, form), so you save it into <repo>\Latest\<Name>\ yourself ----
+    string ManualDir(PatchRow row) => Path.Combine(DirectDir, row.Name);
+    public string FolderFor(PatchRow row) => ManualDir(row);
+
+    async Task CheckManualAsync(PatchRow row, CancellationToken ct)
+    {
+        try
+        {
+            var dir = ManualDir(row); row.ManualFolder = dir;
+            var manifest = Manifest.Load(DirectDir);
+            manifest.Entries.TryGetValue(row.Name, out var have);
+            var want = (row.WantVersion ?? "").Trim();
+            row.LatestKb = want; row.CatalogId = "manual";
+            row.LatestTitle = string.IsNullOrWhiteSpace(row.Url) ? "Download the file yourself" : "Download the file yourself from the link in Package details";
+
+            var files = Directory.Exists(dir)
+                ? new DirectoryInfo(dir).GetFiles().Where(f => !f.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase)).OrderByDescending(f => f.LastWriteTime).ToList()
+                : new List<FileInfo>();
+            if (files.Count == 0)
+            {
+                if (have is not null) { manifest.Entries.Remove(row.Name); manifest.Save(DirectDir); }
+                row.RepoKb = ""; row.Size = "";
+                ShowIntegrity(row, null);
+                row.Status = PatchStatus.UpdateAvailable; row.StatusText = "Download manually (see Package details)";
+                return;
+            }
+
+            // keep each file's hash while the file is unchanged, so a big file is not read again at every check
+            var list = new List<ManifestFile>(); var changed = have is null || have.Files.Count != files.Count;
+            foreach (var f in files)
+            {
+                var old = have?.Files.FirstOrDefault(x => x.File == f.Name && x.Bytes == f.Length);
+                if (old is null)
+                {
+                    changed = true;
+                    await using var fs = f.OpenRead();
+                    old = new ManifestFile { File = f.Name, SHA256 = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)), Bytes = f.Length };
+                }
+                list.Add(old);
+            }
+            row.LatestTitle = files[0].Name;
+            var found = want.Length == 0 || files.Any(f => f.Name.Contains(want, StringComparison.OrdinalIgnoreCase));
+            var entry = changed || have is null
+                ? new ManifestEntry { Title = files[0].Name, Folder = row.Name, Files = list, Downloaded = files[0].LastWriteTime.ToString("s") }
+                : have;
+            entry.KB = found && want.Length > 0 ? want : files[0].Name;
+            if (changed) { manifest.Entries[row.Name] = entry; await VerifyIntegrityAsync(row, DirectDir, entry, ct); }
+            manifest.Save(DirectDir);
+
+            ShowIntegrity(row, entry);
+            row.RepoKb = entry.KB; row.Size = DirectClient.FormatSize(list.Sum(x => x.Bytes));
+            if (found) { row.Status = PatchStatus.UpToDate; row.StatusText = want.Length > 0 ? $"Have {want}" : $"Have {files[0].Name}"; }
+            else { row.Status = PatchStatus.UpdateAvailable; row.StatusText = $"Have {files[0].Name}, need {want}"; }
+        }
+        catch (OperationCanceledException)
+        {
+            row.Status = PatchStatus.Unchecked; row.StatusText = "Check stopped"; throw;
+        }
+        catch (Exception ex)
+        {
+            row.Status = PatchStatus.Error; row.StatusText = "Check failed";
+            Log($"[{row.Name}] check failed: {ex.Message}");
+        }
     }
 
     /// <summary>Full Authenticode validation via PowerShell. <paramref name="signer"/> is text the signing certificate's

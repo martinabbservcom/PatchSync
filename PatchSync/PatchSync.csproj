@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>PatchSync</AssemblyName>
     <RootNamespace>PatchSync</RootNamespace>
-    <Version>1.5.5</Version>
+    <Version>1.6.0</Version>
     <ApplicationIcon>logo.ico</ApplicationIcon>
   </PropertyGroup>
 
@@ -26,6 +26,9 @@
     <EmbeddedResource Include="..\config.json" LogicalName="default-config.json" />
     <!-- Sheep-dip kit: shown in the Help window and written out by "Save sheep-dip scripts". -->
     <EmbeddedResource Include="..\SheepDip\*" LogicalName="sheepdip/%(Filename)%(Extension)" />
+    <!-- Private Python + cvdupdate for the ClamAV mirror (built by Tools\Build-Tools.ps1; absent in a plain dev build, then cvdupdate must be installed). -->
+    <EmbeddedResource Include="..\Tools\cvdupdate-bundle.zip" LogicalName="tools/cvdupdate-bundle.zip" Condition="Exists('..\Tools\cvdupdate-bundle.zip')" />
+    <EmbeddedResource Include="..\Tools\bundle.json" LogicalName="tools/bundle.json" Condition="Exists('..\Tools\bundle.json')" />
     <!-- Default Office Deployment Tool config.xml, written out the first time an Office package is downloaded. -->
     <EmbeddedResource Include="Office\config.default.xml" LogicalName="office/config.xml" />
     <!-- Help window pages -->

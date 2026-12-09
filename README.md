@@ -16,7 +16,7 @@ Copyright (c) 2026 Abbserv.com - released under the [MIT License](LICENSE). The 
 - Status light per package: green (up to date), amber (new or newer version available), red (failed), grey (not published yet / not checked).
 - **Catalog packages:** finds the month's update in the Microsoft Update Catalog (for example Windows 11 or Windows Server cumulative updates and .NET Framework updates) by search query plus include/exclude regex.
 - **Direct URL packages:** downloads a fixed link (for example Defender definitions, Edge Enterprise) and detects changes from HTTP headers.
-- **ClamAV databases** mirrored with ClamAV's own [cvdupdate](https://github.com/Cisco-Talos/cvdupdate) tool (`pip install cvdupdate`), kept inside the repository.
+- **ClamAV databases** mirrored with ClamAV's own [cvdupdate](https://github.com/Cisco-Talos/cvdupdate) tool, which PatchSync carries together with a private copy of Python (no install needed), kept inside the repository.
 - **PDQ Deploy export:** one package file per downloaded installer, ready to import.
 - Verifies the Microsoft Authenticode signature (optional for direct URLs) and records SHA256 hashes in a `manifest.json`, so you can verify files after the transfer.
 - Headless mode for a scheduled task: `PatchSync.exe --auto`.
@@ -53,7 +53,7 @@ it before relying on the rest. `.msu` files use `/quiet /norestart`, `.msi` file
 
 ### ClamAV and the Sheep Dip PC
 
-PatchSync mirrors the ClamAV virus definitions (install Python and `pip install cvdupdate`, then enable the `ClamAV-Databases` package). The **Help**
+PatchSync mirrors the ClamAV virus definitions (no Python needed: it is built in. Enable the `ClamAV-Databases` package). The **Help**
 button in the app has the full guide, and **Save sheep-dip scripts...** writes the kit to a folder. The same files are in [SheepDip/](SheepDip/):
 
 - [Instructions.md](SheepDip/Instructions.md): install ClamAV as a Windows service on a standalone Sheep Dip PC, scan files, update definitions and the program.
@@ -61,7 +61,7 @@ button in the app has the full guide, and **Save sheep-dip scripts...** writes t
 - `Scan-File.ps1`: scans a file or folder, shows CLEAN / INFECTED / ERROR, writes `<name>.clamav-scan.txt` (result, SHA256, date, user, ClamAV and definition version) next to the item and appends to a CSV log.
 - `Update-ClamDB.ps1`: verifies (ClamAV signature check, SHA256 against the manifest) and installs new definitions, then reloads the service.
 
-PatchSync stores its ClamAV mirror under `Repo\Latest\ClamAV-Databases\` and writes nothing to your user profile. Set `Command` to the full path of `cvdupdate.exe` if it is not on PATH.
+PatchSync stores its ClamAV mirror under `Repo\Latest\ClamAV-Databases\` and writes nothing to your user profile. Set `Command` only if you want to use your own cvdupdate instead of the built-in one.
 ## Notes and limits
 
 - The Microsoft Update Catalog has no official API; PatchSync reads its web pages, so a layout change on Microsoft's side can break catalog lookups.
@@ -127,3 +127,15 @@ On first launch a downloaded copy offers to install itself: for the current user
 - The package list now saves itself: when you pick another row, when a check or download finishes and when you close the app (Save list still works).
 - The Type drop-down is themed, so every entry is readable in the dark theme.
 - The Office config.xml box shows an example file name.
+
+## What's new in 1.6.0
+
+- **Nothing is ticked on a first run**, and the **On** column header has a box to tick or untick every row.
+- The list is sorted: ticked rows first, then unticked, each A-Z, with sub-rows under their parent. The operating-system rows read "Microsoft Windows ..." (a new optional **Display name**; folders and PDQ names are unchanged).
+- **Delete files**: right-click a row to open its folder or delete what it has downloaded; unticking a row that has files offers to delete them.
+- **Manual** package type for downloads behind a login or form (Omnissa Horizon, Broadcom, HYCU, Cisco, Dell): it keeps the link, the folder to save into and the version needed, and checks the file you saved.
+- New packages: WinSCP, PDQ Deploy, PDQ Inventory, PRTG, 10ZiG NOS firmware (Omnissa and Microsoft 16.6) and 10ZiG Manager. They are added to an existing list switched off.
+- A Web package can follow a second page to find a short-lived file link, and when a page lists several versions the highest is used.
+- **ClamAV needs no Python any more**: PatchSync carries a private Python and cvdupdate, rebuilt with the latest versions by `Tools\Build-Tools.ps1` at every release.
+- The Office config keeps its own file name beside `setup.exe` (`setup.exe /download config.plexsys.xml`).
+- A Stop button, progress on each row and a spinning light for the active row (1.5.3).

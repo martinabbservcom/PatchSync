@@ -18,3 +18,7 @@ branding.*.json
 plexsys*
 config.*.xml
 !PatchSync/Office/config.default.xml
+
+# Built by Tools/Build-Tools.ps1
+Tools/cvdupdate-bundle.zip
+Tools/build/
