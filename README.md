@@ -121,3 +121,9 @@ On first launch a downloaded copy offers to install itself: for the current user
 ## What's new in 1.5.4
 
 - The `Direct` folder in the repository is now called `Latest`. An existing repository's `Direct` folder is renamed automatically the first time it is opened.
+
+## What's new in 1.5.5
+
+- The package list now saves itself: when you pick another row, when a check or download finishes and when you close the app (Save list still works).
+- The Type drop-down is themed, so every entry is readable in the dark theme.
+- The Office config.xml box shows an example file name.

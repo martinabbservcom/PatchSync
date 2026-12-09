@@ -10,6 +10,7 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(this);
         var vm = new MainViewModel();
         DataContext = vm;
+        Closing += (_, _) => vm.SaveIfChanged();
         vm.RowActivated += r => Dispatcher.BeginInvoke(() => { if (FindName("PackageGrid") is System.Windows.Controls.DataGrid g) g.ScrollIntoView(r); });
         if (Branding.Custom)
         {

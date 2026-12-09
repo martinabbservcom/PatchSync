@@ -308,16 +308,7 @@
                                             </DockPanel>
                                             <DockPanel Style="{StaticResource FormRow}">
                                                 <TextBlock Style="{StaticResource FormLabel}" Text="Type"/>
-                                                <ComboBox ItemsSource="{StaticResource TypeList}" SelectedItem="{Binding Type}" Width="160" HorizontalAlignment="Left"
-                                          Foreground="{DynamicResource TextBrush}" Background="{DynamicResource FieldBackground}" Padding="8,4">
-                                                    <ComboBox.ItemContainerStyle>
-                                                        <Style TargetType="ComboBoxItem">
-                                                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
-                                                            <Setter Property="Background" Value="{DynamicResource FieldBackground}"/>
-                                                            <Setter Property="Padding" Value="8,4"/>
-                                                        </Style>
-                                                    </ComboBox.ItemContainerStyle>
-                                                </ComboBox>
+                                                <ComboBox ItemsSource="{StaticResource TypeList}" SelectedItem="{Binding Type}" Width="160" HorizontalAlignment="Left" Style="{StaticResource ThemedComboBox}"/>
                                             </DockPanel>
 
                                             <StackPanel Visibility="{Binding IsCatalog, Converter={StaticResource BoolToVis}}">
@@ -376,8 +367,23 @@
                                                 </DockPanel>
                                                 <DockPanel Style="{StaticResource FormRow}">
                                                     <TextBlock Style="{StaticResource FormLabel}" Text="config.xml"/>
-                                                    <TextBox Text="{Binding ConfigFile, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"
+                                                    <Grid>
+                                                        <TextBox Text="{Binding ConfigFile, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" x:Name="ConfigFileBox" Padding="8,5"
                                                              ToolTip="Name of the Office config.xml to use, e.g. config.plexsys.xml. It is looked for in the same folder as PatchSync.exe, then the data folder. A full path also works. Leave blank for office-config.xml."/>
+                                                        <TextBlock Text="e.g. config.plexsys.xml  (leave blank for office-config.xml)" IsHitTestVisible="False" Margin="10,0,0,0" VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource MutedTextBrush}" Opacity="0.7">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Text.Length, ElementName=ConfigFileBox}" Value="0">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Grid>
                                                 </DockPanel>
                                             </StackPanel>
 

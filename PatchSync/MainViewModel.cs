@@ -124,6 +124,7 @@ public sealed class MainViewModel : Observable
         get => _selectedRow;
         set
         {
+            if (_selectedRow != value) SaveIfChanged();      // leaving a row saves whatever was edited on it
             if (!Set(ref _selectedRow, value)) return;
             Raise(nameof(HasSelection));
             if (value is not null) BottomTab = 0;      // show the details form when a package is picked
@@ -147,6 +148,7 @@ public sealed class MainViewModel : Observable
         foreach (var t in _config.Targets) { var row = PatchRow.From(t); Rows.Add(row); WatchEnabled(row); }
 
         foreach (var m in _config.Migrated) Append("List fixed: " + m);
+        _savedJson = Snapshot();
         var today = DateTime.Today;
         Month = PatchTuesday.CycleMonth(today);
         foreach (var r in Rows) _service.LoadIntegrity(r, Month);
@@ -192,7 +194,7 @@ public sealed class MainViewModel : Observable
         try { await work(cts.Token); }
         catch (OperationCanceledException) { Append("Stopped. Anything half-finished was left for the next run."); }
         catch (Exception ex) { Append("Error: " + ex.Message); }
-        finally { CanStop = false; _cts = null; IsBusy = false; }
+        finally { CanStop = false; _cts = null; IsBusy = false; SaveIfChanged(); }
     }
 
     /// <summary>The Download all outdated button doubles as Stop while a run is in progress.</summary>
@@ -259,14 +261,31 @@ public sealed class MainViewModel : Observable
     void WatchEnabled(PatchRow row) => row.PropertyChanged += (_, e) =>
     {
         if (e.PropertyName != nameof(PatchRow.Enabled)) return;
-        try { _config.Targets = Rows.Select(r => r.ToConfig()).ToList(); _config.Save(ConfigPath); }
-        catch (Exception ex) { Append("Could not save the list: " + ex.Message); }
+        SaveIfChanged();
     };
+
+    string _savedJson = "";
+    string Snapshot() => System.Text.Json.JsonSerializer.Serialize(Rows.Select(r => r.ToConfig()).ToList());
+
+    /// <summary>Saves the package list if anything in it changed since the last save (edits in the details form, Type, config.xml name ...).</summary>
+    public void SaveIfChanged()
+    {
+        try
+        {
+            var now = Snapshot();
+            if (now == _savedJson) return;
+            _config.Targets = Rows.Select(r => r.ToConfig()).ToList();
+            _config.Save(ConfigPath);
+            _savedJson = now;
+            Append("Package list saved.");
+        }
+        catch (Exception ex) { Append("Could not save the list: " + ex.Message); }
+    }
 
     void Save()
     {
         _config.Targets = Rows.Select(r => r.ToConfig()).ToList();
-        _config.Save(ConfigPath);
+        _config.Save(ConfigPath); _savedJson = Snapshot();
         Append("Package list saved to " + ConfigPath);
     }
 
