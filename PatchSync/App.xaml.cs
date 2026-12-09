@@ -1,9 +1,34 @@
+using System.Diagnostics;
 using System.Windows;
 
 namespace PatchSync;
 
 public partial class App : Application
 {
+    /// <summary>Shows the install prompt. Returns true when the app was installed and this copy should close.</summary>
+    bool OfferInstall()
+    {
+        var dlg = new InstallWindow();
+        dlg.ShowDialog();
+        if (dlg.DontAskAgain || dlg.Choice == InstallChoice.RunFromHere) { if (dlg.DontAskAgain) Installer.RememberRunFromHere(); }
+        try
+        {
+            string? installed = null;
+            if (dlg.Choice == InstallChoice.CurrentUser) installed = Installer.InstallForUser();
+            else if (dlg.Choice == InstallChoice.AllUsers)
+            {
+                var code = Installer.RunElevated("--install-machine");
+                if (code == 0) installed = Path.Combine(AppPaths.MachineInstallDir, "PatchSync.exe");
+                else MessageBox.Show(code is null ? "The install was cancelled, so PatchSync will run from here." : "The all-users install failed, so PatchSync will run from here. Details: %TEMP%\\PatchSync-install.log", "Install PatchSync");
+            }
+            if (installed is null) return false;
+            Process.Start(new ProcessStartInfo(installed) { UseShellExecute = true });
+            Shutdown(0);
+            return true;
+        }
+        catch (Exception ex) { MessageBox.Show("Install failed, running from here instead.\n\n" + ex.Message, "Install PatchSync"); return false; }
+    }
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -12,6 +37,16 @@ public partial class App : Application
         ThemeManager.Initialize();
         Branding.Load();
         Updater.CleanupOld();
+        if (e.Args.Contains("--install-machine")) { Shutdown(Installer.InstallForAllUsers()); return; }
+        if (e.Args.Contains("--uninstall")) { Shutdown(Installer.Uninstall()); return; }
+        if (e.Args.Contains("--update-and-restart"))
+        {
+            await MainViewModel.RunUpdateAsync();
+            Process.Start("explorer.exe", "\"" + AppPaths.ExePath + "\"");   // explorer starts it without the elevation
+            Shutdown(0);
+            return;
+        }
+        if (Installer.ShouldOffer(e.Args) && OfferInstall()) return;
         if (e.Args.Contains("--help"))
         {
             new HelpWindow { WindowStartupLocation = WindowStartupLocation.CenterScreen }.Show();
@@ -43,7 +78,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             // Make start-up failures visible instead of the app silently vanishing.
-            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "PatchSync-crash.log"), ex.ToString());
+            File.WriteAllText(AppPaths.DataPath("PatchSync-crash.log"), ex.ToString());
             MessageBox.Show(ex.Message, "PatchSync could not start");
             Shutdown(1);
         }

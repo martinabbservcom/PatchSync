@@ -1,0 +1,49 @@
+using System.Security.Principal;
+
+namespace PatchSync;
+
+public enum InstallKind { Portable, User, Machine }
+
+/// <summary>
+/// Where the app lives and where its writable data (config.json, repository, logs, branding) goes.
+/// Portable: run from wherever it was downloaded, data beside the exe.
+/// User: %LOCALAPPDATA%\Programs\PatchSync, data beside the exe.
+/// Machine: C:\Program Files\PatchSync for the exe, C:\ProgramData\PatchSync for the data (Program Files is not writable by normal users).
+/// </summary>
+public static class AppPaths
+{
+    static string Norm(string p) => Path.GetFullPath(p).TrimEnd('\\');
+
+    public static string ExePath => Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "PatchSync.exe");
+    public static string ExeDir => Norm(AppContext.BaseDirectory);
+
+    public static string UserInstallDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PatchSync");
+    public static string MachineInstallDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PatchSync");
+    public static string MachineDataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PatchSync");
+    public static string UserSettingsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PatchSync");
+
+    public static InstallKind Kind
+    {
+        get
+        {
+            var here = ExeDir;
+            if (string.Equals(here, Norm(MachineInstallDir), StringComparison.OrdinalIgnoreCase)) return InstallKind.Machine;
+            if (string.Equals(here, Norm(UserInstallDir), StringComparison.OrdinalIgnoreCase)) return InstallKind.User;
+            return InstallKind.Portable;
+        }
+    }
+
+    public static string DataDir => Kind == InstallKind.Machine ? MachineDataDir : ExeDir;
+
+    public static string DataPath(string file)
+    {
+        var dir = DataDir;
+        try { Directory.CreateDirectory(dir); } catch { /* reported when the file itself cannot be written */ }
+        return Path.Combine(dir, file);
+    }
+
+    public static bool IsAdmin
+    {
+        get { using var id = WindowsIdentity.GetCurrent(); return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator); }
+    }
+}

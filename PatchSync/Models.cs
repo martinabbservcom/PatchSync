@@ -44,6 +44,7 @@ public sealed class TargetConfig
 
     public string ExpectedHash { get; set; } = "";   // integrity: a hash pasted from the vendor (MD5/SHA-1/SHA-256/SHA-512, recognised by length)
     public string HashUrl { get; set; } = "";        // integrity: a vendor checksum page or file to read the hash from
+    public string Parent { get; set; } = "";         // list only: show this package indented under another one (for example .NET under its OS)
 }
 
 public sealed class AppConfig
@@ -62,11 +63,21 @@ public sealed class AppConfig
         {
             // First run: write the default package list that ships inside the exe.
             using var res = typeof(AppConfig).Assembly.GetManifestResourceStream("default-config.json");
-            if (res is not null) { using var f = File.Create(path); res.CopyTo(f); }
+            if (res is not null)
+            {
+                using var reader = new StreamReader(res);
+                var text = reader.ReadToEnd();
+                if (AppPaths.Kind == InstallKind.User)   // an installed copy keeps big downloads out of the program folder
+                {
+                    var docs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "PatchSync Repository");
+                    text = System.Text.RegularExpressions.Regex.Replace(text, "\"RepositoryPath\"\\s*:\\s*\"Repo\"", "\"RepositoryPath\":  " + JsonSerializer.Serialize(docs));
+                }
+                File.WriteAllText(path, text);
+            }
         }
         var cfg = File.Exists(path) ? JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), Opts) ?? new() : new();
         // Relative repository paths (the default is "Repo") are resolved next to the exe.
-        cfg.RepositoryPath = Path.GetFullPath(string.IsNullOrWhiteSpace(cfg.RepositoryPath) ? "Repo" : cfg.RepositoryPath, AppContext.BaseDirectory);
+        cfg.RepositoryPath = Path.GetFullPath(string.IsNullOrWhiteSpace(cfg.RepositoryPath) ? "Repo" : cfg.RepositoryPath, AppPaths.DataDir);
         return cfg;
     }
 
@@ -126,7 +137,7 @@ public sealed class PatchRow : Observable
     PatchStatus _status = PatchStatus.Unchecked;
     string _statusText = "Not checked", _latestTitle = "", _latestKb = "", _repoKb = "", _size = "", _lastChecked = "";
 
-    public string Name { get => _name; set => Set(ref _name, value); }
+    public string Name { get => _name; set { if (Set(ref _name, value)) Raise(nameof(DisplayName)); } }
     public bool Enabled { get => _enabled; set => Set(ref _enabled, value); }
     public string Query { get => _query; set => Set(ref _query, value); }
     public string Include { get => _include; set => Set(ref _include, value); }
@@ -186,6 +197,11 @@ public sealed class PatchRow : Observable
     public bool PdqSkip { get; set; }
     public string ExpectedHash { get; set; } = "";
     public string HashUrl { get; set; } = "";
+    string _parent = "";
+    public string Parent { get => _parent; set { if (Set(ref _parent, value)) { Raise(nameof(IsChild)); Raise(nameof(ChildMargin)); Raise(nameof(DisplayName)); } } }
+    public bool IsChild => !string.IsNullOrWhiteSpace(Parent);
+    public System.Windows.Thickness ChildMargin => new(IsChild ? 26 : 0, 0, 0, 0);
+    public string DisplayName => IsChild ? "\u2514 " + Name : Name;
 
     // Integrity light: grey = nothing to compare against yet, green = hash matches, red = hash does not match.
     string _integrity = "", _integrityText = "No hash check yet";
@@ -202,12 +218,12 @@ public sealed class PatchRow : Observable
           Type = t.Type, Url = t.Url, VerifySignature = t.VerifySignature, Command = t.Command,
           VersionUrl = t.VersionUrl, VersionRegex = t.VersionRegex, DownloadRegex = t.DownloadRegex,
           SignerName = t.SignerName, InstallArgs = t.InstallArgs, PdqSkip = t.PdqSkip,
-          ExpectedHash = t.ExpectedHash, HashUrl = t.HashUrl };
+          ExpectedHash = t.ExpectedHash, HashUrl = t.HashUrl, Parent = t.Parent };
 
     public TargetConfig ToConfig() => new()
         { Name = Name, Enabled = Enabled, Query = Query, Include = Include, Exclude = Exclude,
           Type = Type, Url = Url, VerifySignature = VerifySignature, Command = Command,
           VersionUrl = VersionUrl, VersionRegex = VersionRegex, DownloadRegex = DownloadRegex,
           SignerName = SignerName, InstallArgs = InstallArgs, PdqSkip = PdqSkip,
-          ExpectedHash = ExpectedHash, HashUrl = HashUrl };
+          ExpectedHash = ExpectedHash, HashUrl = HashUrl, Parent = Parent };
 }

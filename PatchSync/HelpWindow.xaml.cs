@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Documents;
 using System.Windows.Media;
@@ -7,23 +7,46 @@ namespace PatchSync;
 
 public partial class HelpWindow : Window
 {
-    const string Prefix = "sheepdip/";
+    const string Prefix = "sheepdip/";      // the sheep-dip kit files
+    const string KitPage = "sheepdip/Instructions.md";
+
+    sealed record HelpPage(string Key, string Title, string Resource)
+    {
+        public bool IsKit => Resource == KitPage;
+    }
 
     public HelpWindow()
     {
         InitializeComponent();
         SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(this);
-        Viewer.Document = Render(ReadResource("Instructions.md"));
+
+        var asm = Assembly.GetExecutingAssembly();
+        var pages = asm.GetManifestResourceNames().Where(n => n.StartsWith("help/") && n.EndsWith(".md"))
+            .Select(n => new HelpPage(n, TitleOf(ReadResource(n)), n)).ToList();
+        // The ClamAV guide is the sheep-dip kit's own Instructions.md; it slots in as page 5.
+        pages.Add(new HelpPage("help/05-ClamAV", "ClamAV and Sheep Dip", KitPage));
+        PageList.ItemsSource = pages.OrderBy(p => p.Key, StringComparer.Ordinal).ToList();
+        PageList.SelectedIndex = 0;
     }
 
-    static string ReadResource(string name)
+    static string TitleOf(string md) =>
+        md.Replace("\r", "").Split('\n').FirstOrDefault(l => l.StartsWith("# "))?[2..].Trim() ?? "Help";
+
+    void PageList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
-        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(Prefix + name)
-            ?? throw new FileNotFoundException("Missing embedded resource " + name);
+        if (PageList.SelectedItem is not HelpPage p) return;
+        Viewer.Document = Render(ReadResource(p.Resource));
+        SaveKitButton.Visibility = p.IsKit ? Visibility.Visible : Visibility.Collapsed;
+        Title = "PatchSync Help - " + p.Title;
+    }
+
+    static string ReadResource(string fullName)
+    {
+        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(fullName)
+            ?? throw new FileNotFoundException("Missing embedded resource " + fullName);
         using var r = new StreamReader(s);
         return r.ReadToEnd();
     }
-
     /// <summary>Renders the small markdown subset used by Instructions.md: # / ## headings, bullets and numbered
     /// steps, and 4+-space-indented lines as code blocks.</summary>
     static FlowDocument Render(string md)

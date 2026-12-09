@@ -91,3 +91,10 @@ private branding file is never published with the project.
 - **Dark and light themes**: follows Windows on first launch, then remembers your choice.
 - **Package details form**: select a row to edit it in the panel below the list; the Log has its own tab.
 - **Integrity checks**: a second light shows whether a download's hash matches. Hashes come from the Update Catalog file name, an optional vendor checksum page, or one you paste in (MD5, SHA-1, SHA-256, SHA-512). Mismatching files are kept but left out of the PDQ export.
+
+## Installing
+
+On first launch a downloaded copy offers to install itself: for the current user (`%LOCALAPPDATA%\Programs\PatchSync`, no admin needed, self-updates), for all users
+(`C:\Program Files\PatchSync`, data in `C:\ProgramData\PatchSync`, admin approval needed to install and update), or to keep running portably from where it is
+(`portable.txt` next to the exe, or "Don't ask again", stops the prompt). `PatchSync.exe --uninstall` removes an installed copy and leaves your settings and repository.
+`branding.json` is read from `%APPDATA%\PatchSync` (per user) or the data folder.

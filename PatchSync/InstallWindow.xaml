@@ -1,0 +1,40 @@
+<Window x:Class="PatchSync.InstallWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:PatchSync"
+        Title="Install" Width="560" SizeToContent="Height" WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
+        FontFamily="Segoe UI" FontSize="13" Icon="logo.ico"
+        Background="{DynamicResource BodyBackground}" Foreground="{DynamicResource TextBrush}">
+    <StackPanel Margin="22">
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+            <local:LogoMark Width="46" Height="46"/>
+            <TextBlock x:Name="Heading" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0,0,0"/>
+        </StackPanel>
+        <TextBlock TextWrapping="Wrap" Margin="0,0,0,14">
+            This copy is running from the folder it was downloaded to. Installing puts the program in a proper app folder,
+            adds a Start menu shortcut, and keeps its settings and updates in one place. Your existing config and branding files next to this copy are carried over.
+        </TextBlock>
+
+        <Button Click="CurrentUser_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="14,10" Margin="0,0,0,8" Style="{StaticResource PrimaryButton}">
+            <StackPanel>
+                <TextBlock Text="Install for me only (recommended)" FontWeight="SemiBold"/>
+                <TextBlock x:Name="UserPath" FontWeight="Normal" FontSize="12"/>
+                <TextBlock Text="No administrator rights needed. Updates install themselves." FontWeight="Normal" FontSize="12"/>
+            </StackPanel>
+        </Button>
+        <Button Click="AllUsers_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="14,10" Margin="0,0,0,8">
+            <StackPanel>
+                <TextBlock Text="Install for all users on this PC" FontWeight="SemiBold"/>
+                <TextBlock x:Name="MachinePath" FontWeight="Normal" FontSize="12" Opacity="0.85"/>
+                <TextBlock Text="Asks for administrator approval. Settings and the repository go in C:\ProgramData\PatchSync." FontWeight="Normal" FontSize="12" Opacity="0.85"/>
+            </StackPanel>
+        </Button>
+        <Button Click="Here_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="14,10" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="Just run it from here" FontWeight="SemiBold"/>
+                <TextBlock Text="Portable: nothing is installed. Good for a USB stick." FontWeight="Normal" FontSize="12" Opacity="0.85"/>
+            </StackPanel>
+        </Button>
+        <CheckBox x:Name="DontAsk" Content="Don't ask again on this PC" Foreground="{DynamicResource MutedTextBrush}"/>
+    </StackPanel>
+</Window>

@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>PatchSync</AssemblyName>
     <RootNamespace>PatchSync</RootNamespace>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <ApplicationIcon>logo.ico</ApplicationIcon>
   </PropertyGroup>
 
@@ -26,6 +26,8 @@
     <EmbeddedResource Include="..\config.json" LogicalName="default-config.json" />
     <!-- Sheep-dip kit: shown in the Help window and written out by "Save sheep-dip scripts". -->
     <EmbeddedResource Include="..\SheepDip\*" LogicalName="sheepdip/%(Filename)%(Extension)" />
+    <!-- Help window pages -->
+    <EmbeddedResource Include="Help\*.md" LogicalName="help/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

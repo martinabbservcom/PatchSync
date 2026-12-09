@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
@@ -17,7 +17,7 @@ public sealed class AsyncCommand : ICommand
 
 public sealed class MainViewModel : Observable
 {
-    public static string ConfigPath => Path.Combine(AppContext.BaseDirectory, "config.json");
+    public static string ConfigPath => AppPaths.DataPath("config.json");
 
     readonly AppConfig _config;
     readonly PatchService _service;
@@ -66,6 +66,13 @@ public sealed class MainViewModel : Observable
         var notes = _release.Notes.Length > 600 ? _release.Notes[..600] + "..." : _release.Notes;
         if (MessageBox.Show($"Install PatchSync {_release.Tag} and restart?\n\n{notes}", "Update PatchSync",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (AppPaths.Kind == InstallKind.Machine && !AppPaths.IsAdmin)
+        {
+            // Program Files is not writable by normal users: let an elevated copy do the update, then reopen unelevated.
+            Process.Start(new ProcessStartInfo(AppPaths.ExePath, "--update-and-restart") { UseShellExecute = true, Verb = "runas" });
+            Application.Current.Shutdown();
+            return;
+        }
         IsBusy = true;
         try
         {
@@ -86,7 +93,7 @@ public sealed class MainViewModel : Observable
     /// <summary>Headless: check and install the latest release without prompting (used for testing / scripting).</summary>
     public static async Task<int> RunUpdateAsync()
     {
-        var logPath = Path.Combine(AppContext.BaseDirectory, "PatchSync-update.log");
+        var logPath = AppPaths.DataPath("PatchSync-update.log");
         void Log(string l) => File.AppendAllText(logPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {l}{Environment.NewLine}");
         try
         {
@@ -221,7 +228,7 @@ public sealed class MainViewModel : Observable
         var cfg = AppConfig.Load(ConfigPath);
         var src = string.IsNullOrWhiteSpace(cfg.PdqSourcePath) ? cfg.RepositoryPath : cfg.PdqSourcePath;
         var r = PdqExporter.Export(cfg.RepositoryPath, src, PatchTuesday.CycleMonth(DateTime.Today), cfg.Targets.GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First()));
-        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "PatchSync-pdq.txt"), $"{r.Written} written, {r.Skipped} skipped, {r.OutputDir}");
+        File.WriteAllText(AppPaths.DataPath("PatchSync-pdq.txt"), $"{r.Written} written, {r.Skipped} skipped, {r.OutputDir}");
         return Task.FromResult(0);
     }
 
@@ -238,7 +245,7 @@ public sealed class MainViewModel : Observable
             await svc.CheckAsync(row, month);
             lines.Add($"{row.Status,-15} {row.Name,-30} {row.StatusText,-30} {row.LatestKb,-10} {row.Size,-10} {row.LatestTitle}");
         }
-        File.WriteAllLines(Path.Combine(AppContext.BaseDirectory, "PatchSync-check.txt"), lines);
+        File.WriteAllLines(AppPaths.DataPath("PatchSync-check.txt"), lines);
         return 0;
     }
 
@@ -247,7 +254,7 @@ public sealed class MainViewModel : Observable
     {
         var cfg = AppConfig.Load(ConfigPath);
         var month = PatchTuesday.CycleMonth(DateTime.Today);
-        var logPath = Path.Combine(AppContext.BaseDirectory, "PatchSync-auto.log");
+        var logPath = AppPaths.DataPath("PatchSync-auto.log");
         void Log(string l) => File.AppendAllText(logPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {l}{Environment.NewLine}");
         var svc = new PatchService(cfg.RepositoryPath) { Log = Log };
         var failed = 0;

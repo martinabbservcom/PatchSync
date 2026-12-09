@@ -160,7 +160,13 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
                         <DataGridCheckBoxColumn Header="On" Binding="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}" Width="44" MinWidth="44"/>
-                        <DataGridTextColumn Header="Package" Binding="{Binding Name}" Width="*" MinWidth="160"/>
+                        <DataGridTemplateColumn Header="Package" Width="*" MinWidth="160" IsReadOnly="True">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding DisplayName}" Margin="{Binding ChildMargin}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
                         <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" IsReadOnly="True" Width="230" MinWidth="130"/>
                         <DataGridTextColumn Header="Latest" Binding="{Binding LatestKb}" IsReadOnly="True" Width="170" MinWidth="100"/>
                     </DataGrid.Columns>
@@ -229,6 +235,11 @@
                                             <DockPanel Style="{StaticResource FormRow}">
                                                 <TextBlock Style="{StaticResource FormLabel}" Text="Name"/>
                                                 <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"/>
+                                            </DockPanel>
+                                            <DockPanel Style="{StaticResource FormRow}">
+                                                <TextBlock Style="{StaticResource FormLabel}" Text="Shown under"/>
+                                                <TextBox Text="{Binding Parent, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"
+                                                         ToolTip="Optional. The name of another package; this row is indented beneath it in the list, for example a .NET update under its operating system."/>
                                             </DockPanel>
                                             <DockPanel Style="{StaticResource FormRow}">
                                                 <TextBlock Style="{StaticResource FormLabel}" Text="Type"/>
