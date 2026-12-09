@@ -60,7 +60,7 @@
                     <Button Content="About" Click="About_Click" Style="{StaticResource GhostButton}" Margin="0"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal">
-                    <local:LogoMark Width="46" Height="46">
+                    <local:LogoMark x:Name="HeaderLogo" Width="46" Height="46">
                         <local:LogoMark.Effect>
                             <DropShadowEffect BlurRadius="14" ShadowDepth="0" Color="{DynamicResource AccentColor}" Opacity="0.55"/>
                         </local:LogoMark.Effect>

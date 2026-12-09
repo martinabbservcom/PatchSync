@@ -33,7 +33,8 @@ If a branding.json sits next to a downloaded copy when you choose to install, th
       "LogoFile": "logo.png",
       "AccentColor": "#e4572e",
       "AccentColor2": "",
-      "HeaderColor": "#2b1d17"
+      "HeaderColor": "#2b1d17",
+      "HeaderColor2": ""
     }
 
 - Active: true turns the branding on. false switches back to the stock look without deleting the file.
@@ -43,6 +44,7 @@ If a branding.json sits next to a downloaded copy when you choose to install, th
 - AccentColor: colour of the main buttons, the line under the header and the focus glow. A hex value such as #e4572e.
 - AccentColor2: optional second colour used in gradients. If empty one is derived from AccentColor.
 - HeaderColor: optional colour of the header bar. If empty the stock dark navy is kept.
+- HeaderColor2: optional second header colour. With both set the header fades from one to the other. Set it to the same value as HeaderColor for a flat header, which is what you want when your logo has a solid background tile: use the logo background colour for both and the logo blends into the bar.
 
 ## Going back
 

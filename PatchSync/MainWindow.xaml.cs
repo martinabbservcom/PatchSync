@@ -11,6 +11,7 @@ public partial class MainWindow : Window
         DataContext = new MainViewModel();
         if (Branding.Custom)
         {
+            if (Branding.Logo is not null) HeaderLogo.Effect = null;   // no accent glow around a custom logo tile
             Title = $"{Branding.ProductName} - Offline Patch Repository";
             if (Branding.Logo is not null) Icon = Branding.Logo;
         }

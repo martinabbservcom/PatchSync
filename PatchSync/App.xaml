@@ -18,6 +18,7 @@
             <Color x:Key="AccentDeepColor">#6FA2F5</Color>
             <SolidColorBrush x:Key="AccentBorderBrush" Color="#2A9FD3"/>
             <SolidColorBrush x:Key="AccentColor2Brush" Color="#8ab4ff"/>
+            <SolidColorBrush x:Key="PrimaryTextBrush" Color="#0a0f1a"/>
 
             <LinearGradientBrush x:Key="HeaderBackground" StartPoint="0,0" EndPoint="1,0">
                 <GradientStop Color="#0a0f1a" Offset="0"/>
@@ -92,7 +93,7 @@
 
             <!-- Primary: brand sky-to-periwinkle -->
             <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource BtnBase}">
-                <Setter Property="Foreground" Value="{StaticResource NavyBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
                 <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
                 <Setter Property="Background">
                     <Setter.Value>

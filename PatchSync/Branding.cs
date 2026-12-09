@@ -21,6 +21,7 @@ public static class Branding
         public string AccentColor { get; set; } = "";    // e.g. "#e4572e"
         public string AccentColor2 { get; set; } = "";   // optional second accent for gradients
         public string HeaderColor { get; set; } = "";    // optional header bar colour
+        public string HeaderColor2 { get; set; } = "";   // optional: with HeaderColor, the header fades between the two. Use the same colour for a flat header (blends with a logo tile).
     }
 
     public static string ProductName { get; private set; } = "PatchSync";
@@ -64,10 +65,17 @@ public static class Branding
                 res["AccentDeepColor"] = Lerp(a2, Colors.Black, 0.10);
                 res["AccentBorderBrush"] = Frozen(Lerp(a, Colors.Black, 0.25));
                 res["SkyBrush"] = Frozen(a);
+                // dark accents need light text on the main buttons
+                var lum = (0.2126 * a.R + 0.7152 * a.G + 0.0722 * a.B) / 255;
+                if (lum < 0.5) res["PrimaryTextBrush"] = Frozen(Colors.White);
                 res["AccentColor2Brush"] = Frozen(a2);
                 res["AccentLine"] = Frozen(new LinearGradientBrush(a, a2, 0));
             }
-            if (TryColor(b.HeaderColor, out var h))
+            if (TryColor(b.HeaderColor, out var h) && TryColor(b.HeaderColor2, out var h2))
+            {
+                res["HeaderBackground"] = Frozen(new LinearGradientBrush(h, h2, 0));
+            }
+            else if (TryColor(b.HeaderColor, out h))
             {
                 var accent = TryColor(b.AccentColor, out var ac) ? ac : h;
                 res["HeaderBackground"] = Frozen(new LinearGradientBrush(new GradientStopCollection
