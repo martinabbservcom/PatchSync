@@ -1,0 +1,10 @@
+﻿bin/
+obj/
+Repo/
+publish/
+*.user
+.vs/
+PatchSync-*.log
+PatchSync-check.txt
+# superseded PowerShell prototype
+Sync-Patches.ps1

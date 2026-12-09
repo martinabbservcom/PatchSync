@@ -1,0 +1,157 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Windows.Media;
+
+namespace PatchSync;
+
+public abstract class Observable : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    protected bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        return true;
+    }
+    protected void Raise([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+// ---- config.json (same schema the PowerShell prototype used) ----
+public sealed class TargetConfig
+{
+    public string Name { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    public string Query { get; set; } = "";     // {YYYY-MM} is replaced with the cycle month
+    public string Include { get; set; } = "";   // regex a catalog title must match
+    public string Exclude { get; set; } = "";   // regex a catalog title must NOT match
+    public string Type { get; set; } = "Catalog"; // "Catalog" (Update Catalog search) or "Url" (direct download)
+    public string Url { get; set; } = "";         // Type=Url: the download link (redirects are followed)
+    public bool VerifySignature { get; set; }     // Type=Url: require a valid Microsoft Authenticode signature
+}
+
+public sealed class AppConfig
+{
+    public string RepositoryPath { get; set; } = "";
+    public List<TargetConfig> Targets { get; set; } = new();
+
+    static readonly JsonSerializerOptions Opts = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
+
+    public static AppConfig Load(string path)
+    {
+        if (!File.Exists(path))
+        {
+            // First run: write the default package list that ships inside the exe.
+            using var res = typeof(AppConfig).Assembly.GetManifestResourceStream("default-config.json");
+            if (res is not null) { using var f = File.Create(path); res.CopyTo(f); }
+        }
+        var cfg = File.Exists(path) ? JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), Opts) ?? new() : new();
+        // Relative repository paths (the default is "Repo") are resolved next to the exe.
+        cfg.RepositoryPath = Path.GetFullPath(string.IsNullOrWhiteSpace(cfg.RepositoryPath) ? "Repo" : cfg.RepositoryPath, AppContext.BaseDirectory);
+        return cfg;
+    }
+
+    public void Save(string path) => File.WriteAllText(path, JsonSerializer.Serialize(this, Opts));
+}
+
+// ---- <repo>\<yyyy-MM>\manifest.json (same schema as the PowerShell prototype) ----
+public sealed class ManifestFile
+{
+    public string File { get; set; } = "";
+    public string SHA256 { get; set; } = "";
+    public long Bytes { get; set; }
+}
+
+public sealed class ManifestEntry
+{
+    public string Title { get; set; } = "";
+    public string KB { get; set; } = "";
+    public string Folder { get; set; } = "";
+    public List<ManifestFile> Files { get; set; } = new();
+    public string Downloaded { get; set; } = "";
+}
+
+public sealed class Manifest
+{
+    static readonly JsonSerializerOptions Opts = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
+    public Dictionary<string, ManifestEntry> Entries { get; private set; } = new();
+
+    public static Manifest Load(string monthDir)
+    {
+        var m = new Manifest();
+        var p = Path.Combine(monthDir, "manifest.json");
+        if (File.Exists(p))
+        {
+            try { m.Entries = JsonSerializer.Deserialize<Dictionary<string, ManifestEntry>>(File.ReadAllText(p), Opts) ?? new(); }
+            catch { /* unreadable manifest: treat as empty, it is rebuilt on next download */ }
+        }
+        return m;
+    }
+
+    public void Save(string monthDir)
+    {
+        Directory.CreateDirectory(monthDir);
+        File.WriteAllText(Path.Combine(monthDir, "manifest.json"), JsonSerializer.Serialize(Entries, Opts));
+    }
+}
+
+// ---- GUI row ----
+public enum PatchStatus { Unchecked, UpToDate, UpdateAvailable, NotPublished, Error }
+
+public sealed class PatchRow : Observable
+{
+    string _name = "", _query = "", _include = "", _exclude = "";
+    bool _enabled = true, _selected;
+    PatchStatus _status = PatchStatus.Unchecked;
+    string _statusText = "Not checked", _latestTitle = "", _latestKb = "", _repoKb = "", _size = "", _lastChecked = "";
+
+    public string Name { get => _name; set => Set(ref _name, value); }
+    public bool Enabled { get => _enabled; set => Set(ref _enabled, value); }
+    public string Query { get => _query; set => Set(ref _query, value); }
+    public string Include { get => _include; set => Set(ref _include, value); }
+    public string Exclude { get => _exclude; set => Set(ref _exclude, value); }
+
+    public bool Selected { get => _selected; set => Set(ref _selected, value); }
+    public string LatestTitle { get => _latestTitle; set => Set(ref _latestTitle, value); }
+    public string LatestKb { get => _latestKb; set => Set(ref _latestKb, value); }
+    public string RepoKb { get => _repoKb; set => Set(ref _repoKb, value); }
+    public string Size { get => _size; set => Set(ref _size, value); }
+    public string LastChecked { get => _lastChecked; set => Set(ref _lastChecked, value); }
+    public string StatusText { get => _statusText; set => Set(ref _statusText, value); }
+    public string? CatalogId { get; set; }
+
+    public PatchStatus Status
+    {
+        get => _status;
+        set { if (Set(ref _status, value)) Raise(nameof(LightBrush)); }
+    }
+
+    static readonly Brush Green = Frozen("#2E9E5B"), Amber = Frozen("#E0A100"), Red = Frozen("#D14343"), Grey = Frozen("#8A8F98");
+    static Brush Frozen(string hex) { var b = (Brush)new BrushConverter().ConvertFromString(hex)!; b.Freeze(); return b; }
+
+    public Brush LightBrush => Status switch
+    {
+        PatchStatus.UpToDate => Green,
+        PatchStatus.UpdateAvailable => Amber,
+        PatchStatus.Error => Red,
+        _ => Grey,
+    };
+
+    string _type = "Catalog", _url = "";
+    bool _verify;
+    public string Type { get => _type; set => Set(ref _type, value); }
+    public string Url { get => _url; set => Set(ref _url, value); }
+    public bool VerifySignature { get => _verify; set => Set(ref _verify, value); }
+    public bool IsUrl => Type.Equals("Url", StringComparison.OrdinalIgnoreCase);
+
+    public static PatchRow From(TargetConfig t) => new()
+        { Name = t.Name, Enabled = t.Enabled, Query = t.Query, Include = t.Include, Exclude = t.Exclude,
+          Type = t.Type, Url = t.Url, VerifySignature = t.VerifySignature };
+
+    public TargetConfig ToConfig() => new()
+        { Name = Name, Enabled = Enabled, Query = Query, Include = Include, Exclude = Exclude,
+          Type = Type, Url = Url, VerifySignature = VerifySignature };
+}

@@ -1,0 +1,111 @@
+﻿{
+    "RepositoryPath":  "Repo",
+    "Targets":  [
+                    {
+                        "Query":  "{YYYY-MM} Cumulative Update for Windows 11 version 24H2 x64",
+                        "Name":  "Win11-24H2",
+                        "Include":  "^\\S+ Cumulative Update for Windows 11, version 24H2 for x64",
+                        "Exclude":  "Preview|Dynamic|\\.NET|Setup",
+                        "Enabled":  true
+                    },
+                    {
+                        "Query":  "{YYYY-MM} Cumulative Update for .NET Framework Windows 11 version 24H2 x64",
+                        "Name":  "Win11-24H2-DotNet",
+                        "Include":  "\\.NET Framework.*Windows 11, version 24H2 for x64",
+                        "Exclude":  "Preview",
+                        "Enabled":  true
+                    },
+                    {
+                        "Query":  "{YYYY-MM} Cumulative Update for Microsoft server operating system version 21H2 x64",
+                        "Name":  "Server2022",
+                        "Include":  "Microsoft server operating system(,)? version 21H2 for x64",
+                        "Exclude":  "Preview|Dynamic|\\.NET|Setup",
+                        "Enabled":  true
+                    },
+                    {
+                        "Query":  "{YYYY-MM} Cumulative Update for .NET Framework Microsoft server operating system version 21H2 x64",
+                        "Name":  "Server2022-DotNet-35-48-481",
+                        "Include":  "Framework 3\\.5, 4\\.8 and 4\\.8\\.1 for Microsoft server",
+                        "Exclude":  "Preview",
+                        "Enabled":  true
+                    },
+                    {
+                        "Query":  "{YYYY-MM} Cumulative Update for .NET Framework Microsoft server operating system version 21H2 x64",
+                        "Name":  "Server2022-DotNet-35-48",
+                        "Include":  "Framework 3\\.5 and 4\\.8 for Microsoft server",
+                        "Exclude":  "Preview",
+                        "Enabled":  true
+                    },
+                    {
+                        "Query":  "{YYYY-MM} Cumulative Update for .NET Framework Microsoft server operating system version 21H2 x64",
+                        "Name":  "Server2022-DotNet-35-481",
+                        "Include":  "Framework 3\\.5 and 4\\.8\\.1 for Microsoft server",
+                        "Exclude":  "Preview",
+                        "Enabled":  true
+                    },
+                    {
+                        "Query":  "{YYYY-MM} Cumulative Update for Windows 11 version 25H2 x64",
+                        "Name":  "Win11-25H2",
+                        "Include":  "^\\S+ Cumulative Update for Windows 11, version 25H2 for x64",
+                        "Exclude":  "Preview|Dynamic|\\.NET|Setup",
+                        "Enabled":  false
+                    },
+                    {
+                        "Query":  "{YYYY-MM} Cumulative Update for Windows 11 version 26H2 x64",
+                        "Name":  "Win11-26H2",
+                        "Include":  "^\\S+ Cumulative Update for Windows 11, version 26H2 for x64",
+                        "Exclude":  "Preview|Dynamic|\\.NET|Setup",
+                        "Enabled":  false
+                    },
+                    {
+                        "Name":  "Defender-Definitions",
+                        "Enabled":  true,
+                        "Type":  "Url",
+                        "Url":  "https://go.microsoft.com/fwlink/?LinkID=121721\u0026arch=x64",
+                        "VerifySignature":  true,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  ""
+                    },
+                    {
+                        "Name":  "Edge-Enterprise-x64",
+                        "Enabled":  true,
+                        "Type":  "Url",
+                        "Url":  "https://go.microsoft.com/fwlink/?linkid=2093437",
+                        "VerifySignature":  true,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  ""
+                    },
+                    {
+                        "Name":  "ClamAV-main",
+                        "Enabled":  false,
+                        "Type":  "Url",
+                        "Url":  "http://database.clamav.net/main.cvd",
+                        "VerifySignature":  false,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  ""
+                    },
+                    {
+                        "Name":  "ClamAV-daily",
+                        "Enabled":  false,
+                        "Type":  "Url",
+                        "Url":  "http://database.clamav.net/daily.cvd",
+                        "VerifySignature":  false,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  ""
+                    },
+                    {
+                        "Name":  "ClamAV-bytecode",
+                        "Enabled":  false,
+                        "Type":  "Url",
+                        "Url":  "http://database.clamav.net/bytecode.cvd",
+                        "VerifySignature":  false,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  ""
+                    }
+                ]
+}

@@ -1,0 +1,217 @@
+﻿using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Input;
+
+namespace PatchSync;
+
+public sealed class AsyncCommand : ICommand
+{
+    readonly Func<Task> _run; readonly Func<bool> _can;
+    public AsyncCommand(Func<Task> run, Func<bool> can) { _run = run; _can = can; }
+    public event EventHandler? CanExecuteChanged;
+    public bool CanExecute(object? p) => _can();
+    public async void Execute(object? p) => await _run();
+    public void Refresh() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+}
+
+public sealed class MainViewModel : Observable
+{
+    public static string ConfigPath => Path.Combine(AppContext.BaseDirectory, "config.json");
+
+    readonly AppConfig _config;
+    readonly PatchService _service;
+    readonly IPdqExporter _pdq = new NotAvailable();
+    readonly List<AsyncCommand> _commands = new();
+    bool _busy; string _log = ""; string _nextText = "";
+
+    public ObservableCollection<PatchRow> Rows { get; } = new();
+    public string Month { get; }
+    public string RepositoryPath
+    {
+        get => _config.RepositoryPath;
+        set { if (_config.RepositoryPath != value) { _config.RepositoryPath = value; _service.RepositoryPath = value; Raise(); } }
+    }
+    public string NextText { get => _nextText; private set => Set(ref _nextText, value); }
+    public string LogText { get => _log; private set => Set(ref _log, value); }
+    public bool IsBusy { get => _busy; private set { if (Set(ref _busy, value)) _commands.ForEach(c => c.Refresh()); } }
+
+    ReleaseInfo? _release; string _updateText = ""; bool _updateAvailable;
+    public string UpdateText { get => _updateText; private set => Set(ref _updateText, value); }
+    public bool UpdateAvailable { get => _updateAvailable; private set => Set(ref _updateAvailable, value); }
+    public ICommand CheckAppUpdateCommand { get; }
+    public ICommand InstallUpdateCommand { get; }
+
+    async Task CheckAppUpdate(bool silent)
+    {
+        try
+        {
+            var rel = await Updater.GetLatestAsync();
+            if (rel is not null && Updater.IsNewer(rel))
+            { _release = rel; UpdateAvailable = true; UpdateText = $"Update available: {rel.Tag} (you have v{Updater.Current})"; }
+            else
+            { UpdateAvailable = false; UpdateText = silent ? "" : $"PatchSync v{Updater.Current} is up to date"; }
+        }
+        catch (Exception ex)
+        {
+            UpdateText = silent ? "" : "App update check failed";
+            if (!silent) Append("App update check failed: " + ex.Message);
+        }
+    }
+
+    async Task InstallUpdate()
+    {
+        if (_release is null) return;
+        var notes = _release.Notes.Length > 600 ? _release.Notes[..600] + "..." : _release.Notes;
+        if (MessageBox.Show($"Install PatchSync {_release.Tag} and restart?\n\n{notes}", "Update PatchSync",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        IsBusy = true;
+        try
+        {
+            Append($"Downloading {_release.Tag} ...");
+            await Updater.ApplyAsync(_release);
+            Append("Update installed, restarting.");
+            Updater.Relaunch();
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            Append("Update failed: " + ex.Message);
+            MessageBox.Show(ex.Message, "Update failed");
+        }
+        finally { IsBusy = false; }
+    }
+
+    /// <summary>Headless: check and install the latest release without prompting (used for testing / scripting).</summary>
+    public static async Task<int> RunUpdateAsync()
+    {
+        var logPath = Path.Combine(AppContext.BaseDirectory, "PatchSync-update.log");
+        void Log(string l) => File.AppendAllText(logPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {l}{Environment.NewLine}");
+        try
+        {
+            Log($"running v{Updater.Current}");
+            var rel = await Updater.GetLatestAsync();
+            if (rel is null) { Log("no release found"); return 0; }
+            if (!Updater.IsNewer(rel)) { Log($"up to date (latest {rel.Tag})"); return 0; }
+            Log($"installing {rel.Tag} ...");
+            await Updater.ApplyAsync(rel);
+            Log("installed; restart to use the new version");
+            return 0;
+        }
+        catch (Exception ex) { Log("failed: " + ex.Message); return 1; }
+    }
+
+    public ICommand CheckCommand { get; }
+    public ICommand DownloadSelectedCommand { get; }
+    public ICommand DownloadOutdatedCommand { get; }
+    public ICommand ExportPdqCommand { get; }
+    public ICommand SaveCommand { get; }
+    public ICommand AddCommand { get; }
+    public ICommand RemoveCommand { get; }
+    public ICommand OpenRepoCommand { get; }
+
+    public PatchRow? SelectedRow { get; set; }
+
+    AsyncCommand Cmd(Func<Task> run, bool needsIdle = true)
+    {
+        var c = new AsyncCommand(run, () => !needsIdle || !IsBusy);
+        _commands.Add(c);
+        return c;
+    }
+
+    public MainViewModel()
+    {
+        _config = AppConfig.Load(ConfigPath);
+        _service = new PatchService(_config.RepositoryPath) { Log = Append };
+        foreach (var t in _config.Targets) Rows.Add(PatchRow.From(t));
+
+        var today = DateTime.Today;
+        Month = PatchTuesday.CycleMonth(today);
+        var next = PatchTuesday.Next(today);
+        NextText = $"Cycle {Month}   |   Next Patch Tuesday: {next:dddd d MMMM yyyy} ({(next - today).Days} days)";
+
+        CheckAppUpdateCommand = Cmd(() => CheckAppUpdate(false));
+        InstallUpdateCommand = Cmd(InstallUpdate);
+        _ = CheckAppUpdate(silent: true);
+        CheckCommand = Cmd(() => Run(CheckAll));
+        DownloadSelectedCommand = Cmd(() => Run(() => Download(r => r.Selected)));
+        DownloadOutdatedCommand = Cmd(() => Run(() => Download(r => r.Enabled && r.Status == PatchStatus.UpdateAvailable)));
+        ExportPdqCommand = Cmd(() => { try { _pdq.Export(RepositoryPath, Month, Manifest.Load(Path.Combine(RepositoryPath, Month)).Entries.Values, ""); }
+                                       catch (Exception ex) { MessageBox.Show(ex.Message, "Export to PDQ"); } return Task.CompletedTask; });
+        SaveCommand = Cmd(() => { Save(); return Task.CompletedTask; });
+        AddCommand = Cmd(() => { Rows.Add(new PatchRow { Name = "New-Package", Query = "{YYYY-MM} ", Exclude = "Preview|Dynamic" }); return Task.CompletedTask; });
+        RemoveCommand = Cmd(() => { if (SelectedRow is not null) Rows.Remove(SelectedRow); return Task.CompletedTask; });
+        OpenRepoCommand = Cmd(() => { Directory.CreateDirectory(RepositoryPath); Process.Start("explorer.exe", RepositoryPath); return Task.CompletedTask; }, needsIdle: false);
+    }
+
+    public void Append(string line) =>
+        Application.Current.Dispatcher.Invoke(() => LogText += $"{DateTime.Now:HH:mm:ss}  {line}{Environment.NewLine}");
+
+    async Task Run(Func<Task> work)
+    {
+        IsBusy = true;
+        try { await work(); }
+        catch (Exception ex) { Append("Error: " + ex.Message); }
+        finally { IsBusy = false; }
+    }
+
+    async Task CheckAll()
+    {
+        Append($"Checking {Month} against the Update Catalog ...");
+        foreach (var r in Rows.Where(r => r.Enabled)) await _service.CheckAsync(r, Month);
+        Append("Check complete.");
+    }
+
+    async Task Download(Func<PatchRow, bool> pick)
+    {
+        var list = Rows.Where(pick).ToList();
+        if (list.Count == 0) { Append("Nothing to download. Run Check first, or tick rows."); return; }
+        foreach (var r in list) await _service.DownloadAsync(r, Month);
+    }
+
+    void Save()
+    {
+        _config.Targets = Rows.Select(r => r.ToConfig()).ToList();
+        _config.Save(ConfigPath);
+        Append("Package list saved to " + ConfigPath);
+    }
+
+    /// <summary>Headless check only (same code path as the Check button). Writes PatchSync-check.txt next to the exe.</summary>
+    public static async Task<int> RunCheckOnlyAsync(string? only = null)
+    {
+        var cfg = AppConfig.Load(ConfigPath);
+        var month = PatchTuesday.CycleMonth(DateTime.Today);
+        var lines = new List<string> { $"Cycle {month}, repository {cfg.RepositoryPath}" };
+        var svc = new PatchService(cfg.RepositoryPath) { Log = l => lines.Add("  log: " + l) };
+        foreach (var t in cfg.Targets.Where(t => t.Enabled && (only is null || t.Name == only)))
+        {
+            var row = PatchRow.From(t);
+            await svc.CheckAsync(row, month);
+            lines.Add($"{row.Status,-15} {row.Name,-30} {row.StatusText,-30} {row.LatestKb,-10} {row.Size,-10} {row.LatestTitle}");
+        }
+        File.WriteAllLines(Path.Combine(AppContext.BaseDirectory, "PatchSync-check.txt"), lines);
+        return 0;
+    }
+
+    /// <summary>Headless mode for the scheduled task: check and download everything outstanding.</summary>
+    public static async Task<int> RunAutoAsync(string? only = null)
+    {
+        var cfg = AppConfig.Load(ConfigPath);
+        var month = PatchTuesday.CycleMonth(DateTime.Today);
+        var logPath = Path.Combine(AppContext.BaseDirectory, "PatchSync-auto.log");
+        void Log(string l) => File.AppendAllText(logPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {l}{Environment.NewLine}");
+        var svc = new PatchService(cfg.RepositoryPath) { Log = Log };
+        var failed = 0;
+        Log($"--auto start, cycle {month}");
+        foreach (var t in cfg.Targets.Where(t => t.Enabled && (only is null || t.Name == only)))
+        {
+            var row = PatchRow.From(t);
+            await svc.CheckAsync(row, month);
+            if (row.Status == PatchStatus.UpdateAvailable) await svc.DownloadAsync(row, month);
+            Log($"[{t.Name}] {row.Status}: {row.StatusText}");
+            if (row.Status == PatchStatus.Error) failed++;
+        }
+        return failed == 0 ? 0 : 1;
+    }
+}
+

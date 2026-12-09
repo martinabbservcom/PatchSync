@@ -1,0 +1,59 @@
+# PatchSync
+
+A small Windows tool that downloads the latest monthly updates you choose and stores them in a repository
+folder, ready to be carried across to an **air-gapped** network and deployed with a tool such as PDQ Deploy.
+
+> **Disclaimer:** PatchSync is an independent, open-source project. It is **not affiliated with, endorsed by or
+> sponsored by** Microsoft, PDQ, ClamAV or any other product or vendor it can download from. All product names,
+> logos and trademarks belong to their respective owners. It exists only to make patching air-gapped systems simpler.
+
+Copyright (c) 2026 Abbserv.com - released under the [MIT License](LICENSE). The software is provided
+"as is", with no warranty and no liability on the authors. You are responsible for testing updates before deploying them.
+
+## Features
+
+- Shows the current patch cycle and a countdown to the next **Patch Tuesday**.
+- Status light per package: green (up to date), amber (new or newer version available), red (failed), grey (not published yet / not checked).
+- **Catalog packages:** finds the month's update in the Microsoft Update Catalog (for example Windows 11 or Windows Server cumulative updates and .NET Framework updates) by search query plus include/exclude regex.
+- **Direct URL packages:** downloads a fixed link (for example Defender definitions, Edge Enterprise) and detects changes from HTTP headers.
+- Verifies the Microsoft Authenticode signature (optional for direct URLs) and records SHA256 hashes in a `manifest.json`, so you can verify files after the transfer.
+- Headless mode for a scheduled task: `PatchSync.exe --auto`.
+- Checks GitHub Releases for a newer PatchSync and can update itself (SHA256-verified, asks first).
+
+## Use
+
+1. Download `PatchSync.exe` from the [latest release](../../releases/latest) onto an **internet-connected** machine and run it. A `config.json` with example packages is created next to it.
+2. Click **Check for updates**, then **Download all outdated** (or tick rows and use **Download selected**).
+3. Copy the repository folder (default: `Repo` next to the exe) to approved media and move it across.
+
+Repository layout:
+
+```
+Repo\2026-12\<Package>\<file>.msu     monthly catalog packages
+Repo\2026-12\manifest.json
+Repo\Direct\<Package>\<file>          direct-URL packages (replaced in place)
+Repo\Direct\manifest.json
+```
+
+Command line: `--auto` (check and download), `--check` (write `PatchSync-check.txt`), `--update` (install the latest release),
+and `--only <PackageName>` to limit the first two to one package.
+
+### Scheduling
+
+`Register-PatchTask.ps1 -ExePath C:\Tools\PatchSync\PatchSync.exe` (elevated) creates a daily task running `--auto`.
+
+### Deploying with PDQ Deploy
+
+Create a package per OS with a step such as `wusa.exe "<file>.msu" /quiet /norestart`, pointing at the repository folder.
+Automatic PDQ package export is planned but not implemented yet.
+
+## Notes and limits
+
+- The Microsoft Update Catalog has no official API; PatchSync reads its web pages, so a layout change on Microsoft's side can break catalog lookups.
+- Some vendors (for example ClamAV's CDN) block generic download clients; use the vendor's recommended mirroring tool for those.
+- Downloads requiring a login (for example Broadcom, Omnissa, HYCU) are not supported.
+
+## Build
+
+Requires the .NET SDK (10.0): `dotnet build PatchSync`. Release build:
+`dotnet publish PatchSync -c Release -r win-x64 --self-contained -p:PublishSingleFile=true`.

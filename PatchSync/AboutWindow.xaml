@@ -1,0 +1,28 @@
+<Window x:Class="PatchSync.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="About PatchSync" Height="520" Width="560" WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" FontFamily="Segoe UI" FontSize="13">
+    <DockPanel Margin="18">
+        <Button DockPanel.Dock="Bottom" Content="Close" IsDefault="True" IsCancel="True" HorizontalAlignment="Right"
+                Padding="18,6" Margin="0,12,0,0" Click="Close_Click"/>
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock x:Name="TitleText" FontSize="22" FontWeight="SemiBold"/>
+            <TextBlock Text="Offline patch repository builder for air-gapped Windows systems" Margin="0,2,0,10" Foreground="#555"/>
+            <TextBlock Text="Abbserv.com" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock Text="Copyright (c) 2026 Abbserv.com" Margin="0,2,0,8"/>
+            <TextBlock TextWrapping="Wrap" Margin="0,0,0,8">
+                Free, open-source software. PatchSync is not affiliated with, endorsed by or sponsored by Microsoft,
+                PDQ, ClamAV or any other product or vendor it can download from. All product names and trademarks
+                belong to their respective owners.
+            </TextBlock>
+            <TextBlock Margin="0,0,0,8">
+                <Hyperlink x:Name="RepoLink" NavigateUri="https://github.com/martinabbservcom/PatchSync" RequestNavigate="Link_Navigate">
+                    github.com/martinabbservcom/PatchSync
+                </Hyperlink>
+            </TextBlock>
+            <TextBlock Text="License (MIT)" FontWeight="SemiBold" Margin="0,4,0,4"/>
+        </StackPanel>
+        <TextBox x:Name="LicenseText" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12"/>
+    </DockPanel>
+</Window>
