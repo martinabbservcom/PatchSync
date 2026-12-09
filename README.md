@@ -144,3 +144,7 @@ On first launch a downloaded copy offers to install itself: for the current user
 
 - A **Go** button beside the Download page link of a Manual package opens it in your browser.
 - The .NET 8, Edge and Defender rows read "Microsoft ..." in the list.
+
+## What's new in 1.6.2
+
+- Right-click **Open its folder** asks whether to create the folder when it does not exist yet (handy for Manual downloads), instead of opening the repository root.

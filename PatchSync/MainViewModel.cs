@@ -357,8 +357,14 @@ public sealed class MainViewModel : Observable
     public void OpenRowFolder(PatchRow row)
     {
         var dir = _service.RowFolder(row, Month);
-        if (!Directory.Exists(dir)) dir = RepositoryPath;
-        Directory.CreateDirectory(dir);
+        if (!Directory.Exists(dir))
+        {
+            var why = row.IsManual ? "It is where you save the file you download yourself." : "Nothing has been downloaded for it yet.";
+            if (MessageBox.Show($"The folder for {row.Name} does not exist yet.\n\n{dir}\n\n{why}\n\nCreate it and open it?",
+                    "Open folder", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            try { Directory.CreateDirectory(dir); }
+            catch (Exception ex) { MessageBox.Show("Could not create the folder: " + ex.Message, "Open folder"); return; }
+        }
         Process.Start("explorer.exe", dir);
     }
 
