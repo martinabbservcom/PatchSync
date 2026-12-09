@@ -384,6 +384,7 @@
                                                            Text="This one cannot be downloaded automatically (it needs a login or a form). Use the download arrow to open its page and folder, save the file in the folder below, then Check. It turns green when a file is there (and its name contains the version you set)."/>
                                                 <DockPanel Style="{StaticResource FormRow}">
                                                     <TextBlock Style="{StaticResource FormLabel}" Text="Download page"/>
+                                                    <Button DockPanel.Dock="Right" Content="Go" Click="GoUrl_Click" Margin="10,0,0,0" Padding="16,5" ToolTip="Open this page in your browser"/>
                                                     <TextBox Text="{Binding Url, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"/>
                                                 </DockPanel>
                                                 <DockPanel Style="{StaticResource FormRow}">

@@ -139,3 +139,8 @@ On first launch a downloaded copy offers to install itself: for the current user
 - **ClamAV needs no Python any more**: PatchSync carries a private Python and cvdupdate, rebuilt with the latest versions by `Tools\Build-Tools.ps1` at every release.
 - The Office config keeps its own file name beside `setup.exe` (`setup.exe /download config.plexsys.xml`).
 - A Stop button, progress on each row and a spinning light for the active row (1.5.3).
+
+## What's new in 1.6.1
+
+- A **Go** button beside the Download page link of a Manual package opens it in your browser.
+- The .NET 8, Edge and Defender rows read "Microsoft ..." in the list.

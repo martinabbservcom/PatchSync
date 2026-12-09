@@ -24,6 +24,16 @@ public partial class MainWindow : Window
         Title += $"  v{Updater.Current}";
     }
 
+    // The Go button next to a link: opens it in the default browser (web addresses only).
+    void GoUrl_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not PatchRow r) return;
+        if (!Uri.TryCreate((r.Url ?? "").Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        { MessageBox.Show("There is no web address (starting http:// or https://) in this field yet.", "Go"); return; }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "Go"); }
+    }
+
     void AllBox_Click(object sender, RoutedEventArgs e)
     { if (DataContext is MainViewModel vm) { vm.SetAllEnabled(vm.AllEnabledState != true); } }   // all ticked: untick all; none or some ticked: tick all
 
