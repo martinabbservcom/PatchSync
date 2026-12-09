@@ -40,7 +40,7 @@ public sealed class CatalogClient
             .Select(m => m.Groups[1].Value).ToList();
     }
 
-    public async Task DownloadAsync(string url, string dest, CancellationToken ct = default)
+    public async Task DownloadAsync(string url, string dest, CancellationToken ct = default, Action<long, long>? progress = null)
     {
         var part = dest + ".part";
         using (var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
@@ -48,7 +48,7 @@ public sealed class CatalogClient
             resp.EnsureSuccessStatusCode();
             await using var src = await resp.Content.ReadAsStreamAsync(ct);
             await using var dst = File.Create(part);
-            await src.CopyToAsync(dst, ct);
+            await DirectClient.CopyWithProgressAsync(src, dst, resp.Content.Headers.ContentLength ?? 0, progress, ct);
         }
         File.Move(part, dest, overwrite: true);
     }

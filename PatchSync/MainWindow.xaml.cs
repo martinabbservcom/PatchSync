@@ -8,7 +8,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         SourceInitialized += (_, _) => ThemeManager.ApplyTitleBar(this);
-        DataContext = new MainViewModel();
+        var vm = new MainViewModel();
+        DataContext = vm;
+        vm.RowActivated += r => Dispatcher.BeginInvoke(() => { if (FindName("PackageGrid") is System.Windows.Controls.DataGrid g) g.ScrollIntoView(r); });
         if (Branding.Custom)
         {
             if (Branding.Logo is not null) HeaderLogo.Effect = null;   // no accent glow around a custom logo tile

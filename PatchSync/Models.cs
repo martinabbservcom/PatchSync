@@ -79,7 +79,33 @@ public sealed class AppConfig
         var cfg = File.Exists(path) ? JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), Opts) ?? new() : new();
         // Relative repository paths (the default is "Repo") are resolved next to the exe.
         cfg.RepositoryPath = Path.GetFullPath(string.IsNullOrWhiteSpace(cfg.RepositoryPath) ? "Repo" : cfg.RepositoryPath, AppPaths.DataDir);
+        if (cfg.FixTypes() > 0 && File.Exists(path)) { try { cfg.Save(path); } catch { } }
         return cfg;
+    }
+
+    /// <summary>What was corrected by FixTypes, for the log.</summary>
+    [JsonIgnore] public List<string> Migrated { get; } = new();
+
+    /// <summary>Makes sure every package has the right Type (an older list may predate the Office type, or have a blank/unknown one).</summary>
+    int FixTypes()
+    {
+        string[] known = { "Catalog", "Url", "Web", "ClamAV", "Office" };
+        foreach (var t in Targets)
+        {
+            var was = t.Type;
+            var url = (t.Url ?? "").Trim();
+            var odt = url.Contains("officecdn.microsoft.com", StringComparison.OrdinalIgnoreCase) && url.EndsWith("setup.exe", StringComparison.OrdinalIgnoreCase);
+            var type = known.FirstOrDefault(k => k.Equals(was, StringComparison.OrdinalIgnoreCase));
+            if (type is null)   // blank or unrecognised: work it out from what the row has
+                type = !string.IsNullOrWhiteSpace(t.Query) ? "Catalog" : !string.IsNullOrWhiteSpace(t.VersionUrl) ? "Web" : url.Length > 0 ? "Url"
+                     : !string.IsNullOrWhiteSpace(t.Command) ? "ClamAV" : "Catalog";
+            if (odt && (type == "Url" || type == "Web")) type = "Office";                       // the Office Deployment Tool link is an Office row
+            else if (type == "Catalog" && string.IsNullOrWhiteSpace(t.Query) && url.Length > 0) type = "Url";   // a link but no catalog search
+            else if (type == "Url" && !string.IsNullOrWhiteSpace(t.VersionUrl)) type = "Web";    // a vendor page to read the link from
+            if (type == "Office") t.PdqSkip = true;                                             // Office is not a PDQ package
+            if (type != was) { t.Type = type; Migrated.Add($"{t.Name}: Type {(string.IsNullOrWhiteSpace(was) ? "(blank)" : was)} -> {type}"); }
+        }
+        return Migrated.Count;
     }
 
     public void Save(string path) => File.WriteAllText(path, JsonSerializer.Serialize(this, Opts));
@@ -168,6 +194,28 @@ public sealed class PatchRow : Observable
         PatchStatus.Error => Red,
         _ => Grey,
     };
+
+    // Live work state: the row being checked or downloaded is highlighted, shows a spinner and a progress bar.
+    bool _active; double _progress = -1;
+    public bool IsActive
+    {
+        get => _active;
+        set { if (Set(ref _active, value) && !value) { Progress = -1; } }
+    }
+    /// <summary>0-100, or -1 when the amount is not known (the bar then just animates).</summary>
+    public double Progress { get => _progress; set { if (Set(ref _progress, value)) Raise(nameof(IsIndeterminate)); } }
+    public bool IsIndeterminate => _progress < 0;
+
+    /// <summary>Shows "Downloading 42%  (1.2 GB of 2.9 GB)". An estimated total (from the last download) never reaches 100 until finished.</summary>
+    public void ReportBytes(string verb, long done, long total, bool estimate = false)
+    {
+        var size = DirectClient.FormatSize(done);
+        if (total <= 0) { Progress = -1; StatusText = $"{verb} {size}"; return; }
+        var pct = Math.Min(100.0, done * 100.0 / total);
+        if (estimate) pct = Math.Min(pct, 99);
+        Progress = pct;
+        StatusText = $"{verb} {pct:0}%  ({size} of {(estimate ? "about " : "")}{DirectClient.FormatSize(total)})";
+    }
 
     string _type = "Catalog", _url = "";
     bool _verify;

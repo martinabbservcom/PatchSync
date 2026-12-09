@@ -110,3 +110,10 @@ On first launch a downloaded copy offers to install itself: for the current user
 - The **On** column saves as soon as you tick or untick it.
 - The Office row's config.xml field takes a file name, looked for beside `PatchSync.exe` and then in the data folder, so you can keep several config files for different Office installs.
 - The Type dropdown is readable in the dark theme.
+
+## What's new in 1.5.3
+
+- **Stop**: the *Download all outdated* button becomes *Stop* while a check or download runs; half-written files are removed.
+- **Progress per row**: percentage and bar in the Status column, based on the server's size or the size of the last download (Office is estimated from what setup.exe has read).
+- The row being worked on is highlighted and scrolled into view, and its light becomes a spinner.
+- Package Types are corrected when the list loads (for example the Office Deployment Tool link becomes an Office row); fixes are logged.

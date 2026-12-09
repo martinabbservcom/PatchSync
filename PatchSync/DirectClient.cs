@@ -54,7 +54,20 @@ public sealed class DirectClient
     }
 
     /// <summary>Downloads into <paramref name="dir"/> under the server's file name; returns result and final path.</summary>
-    public async Task<(ProbeResult info, string path)> DownloadAsync(string url, string dir, CancellationToken ct = default)
+    /// <summary>Copies a stream, reporting (bytes so far, total) a few times a second.</summary>
+    public static async Task CopyWithProgressAsync(Stream src, Stream dst, long total, Action<long, long>? progress, CancellationToken ct)
+    {
+        var buf = new byte[81920]; long done = 0, last = -1000; var sw = System.Diagnostics.Stopwatch.StartNew(); int n;
+        while ((n = await src.ReadAsync(buf, ct)) > 0)
+        {
+            await dst.WriteAsync(buf.AsMemory(0, n), ct); done += n;
+            if (progress is not null && sw.ElapsedMilliseconds - last >= 150) { last = sw.ElapsedMilliseconds; progress(done, total); }
+        }
+        progress?.Invoke(done, total);
+    }
+
+    public async Task<(ProbeResult info, string path)> DownloadAsync(string url, string dir, CancellationToken ct = default,
+        Action<long, long>? progress = null, long expected = 0)
     {
         using var r = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
         r.EnsureSuccessStatusCode();
@@ -63,9 +76,14 @@ public sealed class DirectClient
         Directory.CreateDirectory(dir);
         var dest = Path.Combine(dir, info.FileName);
         var part = dest + ".part";
-        await using (var src = await r.Content.ReadAsStreamAsync(ct))
-        await using (var dst = File.Create(part))
-            await src.CopyToAsync(dst, ct);
+        try
+        {
+            await using var src = await r.Content.ReadAsStreamAsync(ct);
+            await using var dst = File.Create(part);
+            var len = info.Length > 0 ? info.Length : expected;   // the server's size if it gives one, else last time's
+            await CopyWithProgressAsync(src, dst, len, progress, ct);
+        }
+        catch { try { File.Delete(part); } catch { } throw; }
         File.Move(part, dest, overwrite: true);
         return (info, dest);
     }

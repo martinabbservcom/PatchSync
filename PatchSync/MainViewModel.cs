@@ -146,6 +146,7 @@ public sealed class MainViewModel : Observable
         _service = new PatchService(_config.RepositoryPath) { Log = Append };
         foreach (var t in _config.Targets) { var row = PatchRow.From(t); Rows.Add(row); WatchEnabled(row); }
 
+        foreach (var m in _config.Migrated) Append("List fixed: " + m);
         var today = DateTime.Today;
         Month = PatchTuesday.CycleMonth(today);
         foreach (var r in Rows) _service.LoadIntegrity(r, Month);
@@ -157,7 +158,7 @@ public sealed class MainViewModel : Observable
         InstallUpdateCommand = Cmd(InstallUpdate);
         _ = CheckAppUpdate(silent: true);
         CheckCommand = Cmd(() => Run(CheckAll));
-        DownloadOutdatedCommand = Cmd(() => Run(() => Download(r => r.Enabled && r.Status == PatchStatus.UpdateAvailable)));
+        DownloadOutdatedCommand = Cmd(DownloadOrStop, needsIdle: false);
         ExportPdqCommand = Cmd(() => { ExportPdq(); return Task.CompletedTask; });
         SaveCommand = Cmd(() => { Save(); return Task.CompletedTask; });
         AddCommand = Cmd(() => { var nr = new PatchRow { Name = "New-Package", Query = "{YYYY-MM} ", Exclude = "Preview|Dynamic" }; Rows.Add(nr); WatchEnabled(nr); return Task.CompletedTask; });
@@ -176,27 +177,56 @@ public sealed class MainViewModel : Observable
     public void Append(string line) =>
         Application.Current.Dispatcher.Invoke(() => LogText += $"{DateTime.Now:HH:mm:ss}  {line}{Environment.NewLine}");
 
-    async Task Run(Func<Task> work)
+    CancellationTokenSource? _cts;
+    /// <summary>True while a check or download is running and can be stopped.</summary>
+    public bool CanStop { get => _canStop; private set { if (Set(ref _canStop, value)) Raise(nameof(DownloadButtonText)); } }
+    bool _canStop;
+    public string DownloadButtonText => CanStop ? "Stop" : "Download all outdated";
+
+    async Task Run(Func<CancellationToken, Task> work)
     {
         BottomTab = 1;      // show the log while something is running
         IsBusy = true;
-        try { await work(); }
+        using var cts = _cts = new CancellationTokenSource();
+        CanStop = true;
+        try { await work(cts.Token); }
+        catch (OperationCanceledException) { Append("Stopped. Anything half-finished was left for the next run."); }
         catch (Exception ex) { Append("Error: " + ex.Message); }
-        finally { IsBusy = false; }
+        finally { CanStop = false; _cts = null; IsBusy = false; }
     }
 
-    async Task CheckAll()
+    /// <summary>The Download all outdated button doubles as Stop while a run is in progress.</summary>
+    Task DownloadOrStop()
+    {
+        if (CanStop) { Append("Stopping ..."); _cts?.Cancel(); return Task.CompletedTask; }
+        if (IsBusy) return Task.CompletedTask;
+        return Run(ct => Download(r => r.Enabled && r.Status == PatchStatus.UpdateAvailable, ct));
+    }
+
+    /// <summary>Raised when a row starts being worked on, so the list can scroll to it.</summary>
+    public event Action<PatchRow>? RowActivated;
+    void Activate(PatchRow r, string text) { r.StatusText = text; r.IsActive = true; RowActivated?.Invoke(r); }
+
+    async Task CheckAll(CancellationToken ct)
     {
         Append($"Checking {Month} against the Update Catalog ...");
-        foreach (var r in Rows.Where(r => r.Enabled)) await _service.CheckAsync(r, Month);
+        foreach (var r in Rows.Where(r => r.Enabled))
+        {
+            Activate(r, "Checking ...");
+            try { await _service.CheckAsync(r, Month, ct); } finally { r.IsActive = false; }
+        }
         Append("Check complete.");
     }
 
-    async Task Download(Func<PatchRow, bool> pick)
+    async Task Download(Func<PatchRow, bool> pick, CancellationToken ct)
     {
         var list = Rows.Where(pick).ToList();
         if (list.Count == 0) { Append("Nothing to download. Run Check first, or tick rows."); return; }
-        foreach (var r in list) await _service.DownloadAsync(r, Month);
+        foreach (var r in list)
+        {
+            Activate(r, "Starting download ...");
+            try { await _service.DownloadAsync(r, Month, ct); } finally { r.IsActive = false; }
+        }
     }
 
     /// <summary>The per-row download button: asks first, then downloads just that package.</summary>
@@ -208,7 +238,7 @@ public sealed class MainViewModel : Observable
             : $"download the latest {row.Name}";
         if (MessageBox.Show($"Do you want to {what} now?\n\nIt will be saved to the repository folder:\n{RepositoryPath}",
                 "Download Now", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        await Run(() => Download(r => r == row));
+        await Run(ct => Download(r => r == row, ct));
     }
 
     void ExportPdq()

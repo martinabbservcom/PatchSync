@@ -48,6 +48,12 @@ public sealed class PatchService
             else
             { row.Status = PatchStatus.UpdateAvailable; row.StatusText = have is null ? "New - not downloaded" : "Newer version available"; }
         }
+        catch (OperationCanceledException)
+        {
+            row.Status = PatchStatus.Unchecked; row.StatusText = "Check stopped";
+            Log($"[{row.Name}] stopped");
+            throw;
+        }
         catch (Exception ex)
         {
             row.Status = PatchStatus.Error; row.StatusText = "Check failed";
@@ -177,11 +183,32 @@ public sealed class PatchService
             else
             { row.Status = PatchStatus.UpdateAvailable; row.StatusText = have is null ? "New - not downloaded" : "Newer version available"; }
         }
+        catch (OperationCanceledException)
+        {
+            row.Status = PatchStatus.Unchecked; row.StatusText = "Check stopped";
+            Log($"[{row.Name}] stopped");
+            throw;
+        }
         catch (Exception ex)
         {
             row.Status = PatchStatus.Error; row.StatusText = "Check failed";
             Log($"[{row.Name}] check failed: {ex.Message}");
         }
+    }
+
+    // What the last download of this package weighed (from its manifest): the basis for a percentage when the server gives no size.
+    long PreviousBytes(PatchRow row)
+    {
+        try
+        {
+            if (Manifest.Load(DirectDir).Entries.TryGetValue(row.Name, out var e) && e.Files.Count > 0) return e.Files.Sum(f => f.Bytes);
+            if (Directory.Exists(RepositoryPath))
+                foreach (var d in Directory.GetDirectories(RepositoryPath).OrderByDescending(x => x))
+                    if (Regex.IsMatch(Path.GetFileName(d), @"^\d{4}-\d{2}$") && Manifest.Load(d).Entries.TryGetValue(row.Name, out var m) && m.Files.Count > 0)
+                        return m.Files.Sum(f => f.Bytes);
+        }
+        catch { }
+        return 0;
     }
 
     async Task DownloadUrlAsync(PatchRow row, CancellationToken ct)
@@ -191,7 +218,7 @@ public sealed class PatchService
             var (url, version) = await ResolveAsync(row, ct);
             Log($"[{row.Name}] downloading from {url} ...");
             var dir = Path.Combine(DirectDir, row.Name);
-            var (info, path) = await _direct.DownloadAsync(url, dir, ct);
+            var (info, path) = await _direct.DownloadAsync(url, dir, ct, (d, t) => row.ReportBytes("Downloading", d, t), PreviousBytes(row));
             if (row.VerifySignature)
             {
                 var (ok, detail) = await VerifySignatureAsync(path, row.SignerName);
@@ -212,6 +239,12 @@ public sealed class PatchService
             LogIntegrity(row, manifest.Entries[row.Name]);
             await CheckAsync(row, "", ct);
         }
+        catch (OperationCanceledException)
+        {
+            row.Status = PatchStatus.UpdateAvailable; row.StatusText = "Stopped - download again";
+            Log($"[{row.Name}] stopped");
+            throw;
+        }
         catch (Exception ex)
         {
             row.Status = PatchStatus.Error; row.StatusText = "Download failed";
@@ -223,6 +256,23 @@ public sealed class PatchService
     {
         if (e.Integrity == "Failed") Log($"[{row.Name}] INTEGRITY CHECK FAILED: {e.IntegrityNote}. The file is kept but excluded from the PDQ export.");
         else if (e.Integrity == "Verified") Log($"[{row.Name}] integrity OK: {e.IntegrityNote}");
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct IoCounters { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr h, out IoCounters c);
+
+    /// <summary>Bytes read so far by the Office Deployment Tool's processes (setup.exe and its worker) started since the given time.</summary>
+    static long ReadBytesSince(DateTime since)
+    {
+        long sum = 0;
+        foreach (var p in Process.GetProcessesByName("setup"))
+        {
+            try { if (p.StartTime >= since && GetProcessIoCounters(p.Handle, out var c)) sum += (long)c.ReadBytes; }
+            catch { }
+            finally { p.Dispose(); }
+        }
+        return sum;
     }
 
     // ---- Office: a customised installer built with the Office Deployment Tool (setup.exe /download config.xml) ----
@@ -311,7 +361,7 @@ public sealed class PatchService
             File.Copy(cfg, Path.Combine(work, "config.xml"), true);
             Log($"[{row.Name}] using config {cfg}");
             Log($"[{row.Name}] running: setup.exe /download config.xml   (several GB; this takes a while)");
-            await RunProcessAsync(setup, "/download config.xml", work, ct, Path.Combine(work, "Office"));
+            await RunProcessAsync(setup, "/download config.xml", work, ct, Path.Combine(work, "Office"), row, PreviousBytes(row));
 
             var data = Path.Combine(work, "Office", "Data");
             if (!Directory.Exists(data) || !Directory.EnumerateFiles(data, "*", SearchOption.AllDirectories).Any())
@@ -338,6 +388,12 @@ public sealed class PatchService
             LogIntegrity(row, manifest.Entries[row.Name]);
             await CheckAsync(row, "", ct);
         }
+        catch (OperationCanceledException)
+        {
+            row.Status = PatchStatus.UpdateAvailable; row.StatusText = "Stopped - download again";
+            Log($"[{row.Name}] stopped");
+            throw;
+        }
         catch (Exception ex)
         {
             row.Status = PatchStatus.Error; row.StatusText = "Download failed";
@@ -346,7 +402,7 @@ public sealed class PatchService
     }
 
     /// <summary>Runs a program with a raw argument string, logging its output; optionally reports the size of a folder while it runs.</summary>
-    async Task RunProcessAsync(string file, string arguments, string workDir, CancellationToken ct, string? progressDir = null)
+    async Task RunProcessAsync(string file, string arguments, string workDir, CancellationToken ct, string? progressDir = null, PatchRow? progressRow = null, long expected = 0)
     {
         var psi = new ProcessStartInfo(file, arguments)
             { WorkingDirectory = workDir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -355,9 +411,16 @@ public sealed class PatchService
         var stdout = p.StandardOutput.ReadToEndAsync();
         var stderr = p.StandardError.ReadToEndAsync();
         var exited = p.WaitForExitAsync(ct);
-        var clock = Stopwatch.StartNew();
-        while (await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(30), ct)) != exited)
-            if (progressDir is not null) Log($"    ... still downloading, {(int)clock.Elapsed.TotalMinutes} min {clock.Elapsed.Seconds} s elapsed (setup.exe shows no progress of its own)");
+        var clock = Stopwatch.StartNew(); var started = DateTime.Now.AddSeconds(-2); var nextLog = TimeSpan.FromSeconds(30);
+        while (await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(2), ct)) != exited)
+        {
+            if (progressDir is null) continue;
+            // setup.exe shows no progress of its own, and the folder is pre-sized, so measure what its processes have read so far
+            // and compare with what the last download weighed.
+            if (progressRow is not null) progressRow.ReportBytes("Downloading", ReadBytesSince(started), expected, estimate: true);
+            if (clock.Elapsed >= nextLog)
+            { nextLog += TimeSpan.FromSeconds(30); Log($"    ... still downloading, {(int)clock.Elapsed.TotalMinutes} min {clock.Elapsed.Seconds} s elapsed"); }
+        }
         await exited;
         foreach (var line in ((await stdout) + "\n" + (await stderr)).Split('\n', StringSplitOptions.RemoveEmptyEntries))
             Log("    " + line.TrimEnd());
@@ -417,6 +480,12 @@ public sealed class PatchService
             manifest.Save(DirectDir);
             Log($"[{row.Name}] done: {files.Count} database files in {db}");
             await CheckAsync(row, "", ct);
+        }
+        catch (OperationCanceledException)
+        {
+            row.Status = PatchStatus.UpdateAvailable; row.StatusText = "Stopped - download again";
+            Log($"[{row.Name}] stopped");
+            throw;
         }
         catch (Exception ex)
         {
@@ -481,14 +550,23 @@ public sealed class PatchService
             if (urls.Count == 0) throw new InvalidOperationException("Catalog returned no download URLs.");
 
             var files = new List<ManifestFile>();
+            var prev = PreviousBytes(row); long finished = 0; int index = 0;
             foreach (var url in urls)
             {
+                index++;
                 var dest = Path.Combine(dir, Path.GetFileName(new Uri(url).LocalPath));
                 if (!File.Exists(dest))
                 {
                     Log($"[{row.Name}] downloading {Path.GetFileName(dest)} ...");
-                    await _catalog.DownloadAsync(url, dest, ct);
+                    var fileNo = index;
+                    await _catalog.DownloadAsync(url, dest, ct, (d, t) =>
+                    {
+                        if (prev > 0) row.ReportBytes("Downloading", finished + d, prev, estimate: true);
+                        else if (t > 0 && urls.Count > 1) { row.Progress = ((fileNo - 1) + (double)d / t) * 100.0 / urls.Count; row.StatusText = $"Downloading file {fileNo} of {urls.Count}  ({row.Progress:0}%)"; }
+                        else row.ReportBytes("Downloading", d, t);
+                    });
                 }
+                finished += new FileInfo(dest).Length;
                 var (ok, detail) = await VerifySignatureAsync(dest);
                 if (!ok) { File.Delete(dest); throw new InvalidOperationException($"Signature check failed for {Path.GetFileName(dest)}: {detail}"); }
 
@@ -504,6 +582,12 @@ public sealed class PatchService
             Log($"[{row.Name}] done: {kb}");
             LogIntegrity(row, manifest.Entries[row.Name]);
             await CheckAsync(row, month, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            row.Status = PatchStatus.UpdateAvailable; row.StatusText = "Stopped - download again";
+            Log($"[{row.Name}] stopped");
+            throw;
         }
         catch (Exception ex)
         {
