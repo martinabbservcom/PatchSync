@@ -33,8 +33,8 @@ Repository layout:
 ```
 Repo\2026-12\<Package>\<file>.msu     monthly catalog packages
 Repo\2026-12\manifest.json
-Repo\Direct\<Package>\<file>          direct-URL packages (replaced in place)
-Repo\Direct\manifest.json
+Repo\Latest\<Package>\<file>          direct-URL packages (replaced in place)
+Repo\Latest\manifest.json
 ```
 
 Command line: `--auto` (check and download), `--check` (write `PatchSync-check.txt`), `--update` (install the latest release), `--export-pdq`,
@@ -61,7 +61,7 @@ button in the app has the full guide, and **Save sheep-dip scripts...** writes t
 - `Scan-File.ps1`: scans a file or folder, shows CLEAN / INFECTED / ERROR, writes `<name>.clamav-scan.txt` (result, SHA256, date, user, ClamAV and definition version) next to the item and appends to a CSV log.
 - `Update-ClamDB.ps1`: verifies (ClamAV signature check, SHA256 against the manifest) and installs new definitions, then reloads the service.
 
-PatchSync stores its ClamAV mirror under `Repo\Direct\ClamAV-Databases\` and writes nothing to your user profile. Set `Command` to the full path of `cvdupdate.exe` if it is not on PATH.
+PatchSync stores its ClamAV mirror under `Repo\Latest\ClamAV-Databases\` and writes nothing to your user profile. Set `Command` to the full path of `cvdupdate.exe` if it is not on PATH.
 ## Notes and limits
 
 - The Microsoft Update Catalog has no official API; PatchSync reads its web pages, so a layout change on Microsoft's side can break catalog lookups.
@@ -117,3 +117,7 @@ On first launch a downloaded copy offers to install itself: for the current user
 - **Progress per row**: percentage and bar in the Status column, based on the server's size or the size of the last download (Office is estimated from what setup.exe has read).
 - The row being worked on is highlighted and scrolled into view, and its light becomes a spinner.
 - Package Types are corrected when the list loads (for example the Office Deployment Tool link becomes an Office row); fixes are logged.
+
+## What's new in 1.5.4
+
+- The `Direct` folder in the repository is now called `Latest`. An existing repository's `Direct` folder is renamed automatically the first time it is opened.

@@ -5,7 +5,7 @@
   Run from an elevated PowerShell, from the folder that contains this script, Scan-File.ps1 and Update-ClamDB.ps1.
 
 .EXAMPLE
-  .\Install-SheepDip.ps1 -DbSource E:\Direct\ClamAV-Databases\db
+  .\Install-SheepDip.ps1 -DbSource E:\Latest\ClamAV-Databases\db
   .\Install-SheepDip.ps1 -Uninstall
 #>
 param(

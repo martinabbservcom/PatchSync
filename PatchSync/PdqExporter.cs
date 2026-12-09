@@ -42,7 +42,7 @@ public static class PdqExporter
         }
 
         Run(Manifest.Load(Path.Combine(repositoryPath, month)), month, $" ({month})");
-        Run(Manifest.Load(Path.Combine(repositoryPath, "Direct")), "Direct", "");
+        Run(Manifest.Load(RepoLayout.LatestDir(repositoryPath)), RepoLayout.LatestName, "");
         return new Result(written, skipped, outDir);
     }
 

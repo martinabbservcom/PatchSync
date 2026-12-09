@@ -14,7 +14,7 @@ Office installers are several gigabytes, so the default Office-Installer row is 
 
 4. The Log notes every 30 seconds that it is still going. setup.exe shows no progress of its own and the main file is created at full size straight away, so folder size is not a guide. A typical download is a few GB and takes around ten minutes on a good connection. When it finishes the status is green.
 
-The result is one folder, Repo\Direct\Office-Installer\, holding setup.exe, config.xml, Install-Office.cmd and an Office folder with the downloaded files. Carry the whole folder across.
+The result is one folder, Repo\Latest\Office-Installer\, holding setup.exe, config.xml, Install-Office.cmd and an Office folder with the downloaded files. Carry the whole folder across.
 
 ## Installing on the air-gapped network
 

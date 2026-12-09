@@ -158,9 +158,9 @@ public sealed class PatchService
             .FirstOrDefault();
     }
 
-    // ---- Direct-URL packages: kept in <repo>\Direct\<Name>\ with a single manifest.json for all of them ----
+    // ---- Direct-URL packages: kept in <repo>\Latest\<Name>\ with a single manifest.json for all of them ----
     readonly DirectClient _direct = new();
-    string DirectDir => Path.Combine(RepositoryPath, "Direct");
+    string DirectDir => RepoLayout.LatestDir(RepositoryPath);
 
     async Task CheckUrlAsync(PatchRow row, CancellationToken ct)
     {
@@ -276,7 +276,7 @@ public sealed class PatchService
     }
 
     // ---- Office: a customised installer built with the Office Deployment Tool (setup.exe /download config.xml) ----
-    // Layout: <repo>\Direct\<Name>\setup.exe, config.xml, Install-Office.cmd and the downloaded Office\Data folder: carry that folder across.
+    // Layout: <repo>\Latest\<Name>\setup.exe, config.xml, Install-Office.cmd and the downloaded Office\Data folder: carry that folder across.
     // A bare file name is looked for beside the exe first, then in the data folder (they differ for all-users installs).
     // An absolute path is used as is. If nothing is found, the data folder is where a default gets created.
     static string OfficeConfigPath(PatchRow row)
@@ -428,7 +428,7 @@ public sealed class PatchService
     }
 
     // ---- ClamAV: mirrored with ClamAV's own cvdupdate tool (pip install cvdupdate) ----
-    // Layout: <repo>\Direct\<Name>\db\ (the databases to copy across) and ...\cvdupdate\ (the tool's own config and logs).
+    // Layout: <repo>\Latest\<Name>\db\ (the databases to copy across) and ...\cvdupdate\ (the tool's own config and logs).
     static readonly TimeSpan ClamMaxAge = TimeSpan.FromHours(24);
 
     Task CheckClamAsync(PatchRow row)

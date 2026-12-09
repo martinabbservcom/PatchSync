@@ -43,8 +43,8 @@ Microsoft releases the monthly security updates on the second Tuesday of the mon
 
     Repo\2026-12\<Package>\<file>        monthly catalog packages
     Repo\2026-12\manifest.json           what was downloaded, with SHA256 hashes
-    Repo\Direct\<Package>\<file>         direct-link and vendor-page packages (replaced in place)
-    Repo\Direct\manifest.json
+    Repo\Latest\<Package>\<file>         links, vendor pages, Office and ClamAV (replaced in place)
+    Repo\Latest\manifest.json
     Repo\PDQ\2026-12\*.xml               PDQ Deploy export files
 
 The Repo folder is the default location. An installed copy for one user uses Documents\PatchSync Repository, and an all-users install uses C:\ProgramData\PatchSync\Repo. Change it in the Repository box at any time.

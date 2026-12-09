@@ -11,7 +11,7 @@
   Run from an elevated PowerShell.
 
 .EXAMPLE
-  .\Update-ClamDB.ps1 -Source E:\Direct\ClamAV-Databases\db
+  .\Update-ClamDB.ps1 -Source E:\Latest\ClamAV-Databases\db
 #>
 param(
     [Parameter(Mandatory)][string]$Source,
@@ -50,7 +50,7 @@ function Get-DbInfo([string]$file) {
     [pscustomobject]@{ Ok = ($o -match 'Verification OK'); Version = $(if ($o -match 'Version:\s*(\d+)') { [int]$Matches[1] } else { -1 }); Output = $o }
 }
 
-# optional manifest from PatchSync: <Direct>\manifest.json, with the db folder at <Direct>\ClamAV-Databases\db
+# optional manifest from PatchSync: <Latest>\manifest.json, with the db folder at <Latest>\ClamAV-Databases\db
 if (-not $Manifest) { $guess = Join-Path (Resolve-Path -LiteralPath $Source).Path '..\..\manifest.json'; if (Test-Path $guess) { $Manifest = $guess } }
 $expected = @{}
 if ($Manifest) {

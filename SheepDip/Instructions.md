@@ -24,11 +24,11 @@ Nothing here is affiliated with or endorsed by ClamAV, Cisco or Microsoft. A cle
 
 1. Install Python and run: pip install cvdupdate
 2. In PatchSync, set the ClamAV-Databases package to Enabled, click Check for updates, then Download selected.
-3. The definitions are in Repo\Direct\ClamAV-Databases\db and the hashes are in Repo\Direct\manifest.json. Copy the whole Repo\Direct folder.
+3. The definitions are in Repo\Latest\ClamAV-Databases\db and the hashes are in Repo\Latest\manifest.json. Copy the whole Repo\Latest folder.
 
 ## 1.3 Carry across to the Sheep Dip PC
 
-Copy the ClamAV .zip, the Repo\Direct folder and the SheepDip kit folder (Install-SheepDip.ps1, Scan-File.ps1, Update-ClamDB.ps1) using your approved media. Use the Help window's Save sheep-dip scripts button in PatchSync to create the kit folder.
+Copy the ClamAV .zip, the Repo\Latest folder and the SheepDip kit folder (Install-SheepDip.ps1, Scan-File.ps1, Update-ClamDB.ps1) using your approved media. Use the Help window's Save sheep-dip scripts button in PatchSync to create the kit folder.
 
 ## 1.4 Install (on the Sheep Dip PC)
 
@@ -36,7 +36,7 @@ Copy the ClamAV .zip, the Repo\Direct folder and the SheepDip kit folder (Instal
 2. Open PowerShell as Administrator, go to the kit folder and run:
 
         cd E:\SheepDipKit
-        powershell -ExecutionPolicy Bypass -File .\Install-SheepDip.ps1 -DbSource E:\Direct\ClamAV-Databases\db
+        powershell -ExecutionPolicy Bypass -File .\Install-SheepDip.ps1 -DbSource E:\Latest\ClamAV-Databases\db
 
    This verifies and installs the definitions, writes C:\ClamAV\clamd.conf, installs the "ClamAV ClamD" Windows service (automatic start) and adds "Scan with ClamAV (Sheep Dip)" to the right-click menu for files and folders.
 3. Check the service: run services.msc and look for ClamAV ClamD (Running), or:
@@ -73,10 +73,10 @@ Tips:
 ClamAV publishes new definitions several times a day. Decide how often you need them (for example before each import batch, or weekly) and repeat this process.
 
 1. On the internet-connected PC: open PatchSync, click Check for updates, then Download selected on ClamAV-Databases.
-2. Copy Repo\Direct (both the ClamAV-Databases\db folder and manifest.json) to approved media and carry it across.
+2. Copy Repo\Latest (both the ClamAV-Databases\db folder and manifest.json) to approved media and carry it across.
 3. On the Sheep Dip PC, open PowerShell as Administrator and run:
 
-        powershell -ExecutionPolicy Bypass -File C:\ClamAV\SheepDip\Update-ClamDB.ps1 -Source E:\Direct\ClamAV-Databases\db
+        powershell -ExecutionPolicy Bypass -File C:\ClamAV\SheepDip\Update-ClamDB.ps1 -Source E:\Latest\ClamAV-Databases\db
 
 The script checks each file with ClamAV's own signature check, compares SHA256 with the manifest, refuses an older set than the one installed (use -Force to override), installs them and tells the running service to reload. It prints the version now running.
 
