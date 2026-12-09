@@ -105,7 +105,8 @@ On first launch a downloaded copy offers to install itself: for the current user
 - **Package list**: a single On column first, a one-click download button on every row (it asks you to confirm), "Up To Date" and "Hash Checked" lights, and the checkbox now ticks with one click.
 - **Hash Checked light**: green matches, red does not match, amber means no hash is available, grey means not downloaded.
 - **Branding**: the Start menu shortcut and Apps entry follow your branding logo; the program icon is a neutral download/refresh icon.
-## What's new in 1.5.1
+## What's new in 1.5.2
 
 - The **On** column saves as soon as you tick or untick it.
 - The Office row's config.xml field takes a file name, looked for beside `PatchSync.exe` and then in the data folder, so you can keep several config files for different Office installs.
+- The Type dropdown is readable in the dark theme.

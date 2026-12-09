@@ -266,7 +266,15 @@
                                             <DockPanel Style="{StaticResource FormRow}">
                                                 <TextBlock Style="{StaticResource FormLabel}" Text="Type"/>
                                                 <ComboBox ItemsSource="{StaticResource TypeList}" SelectedItem="{Binding Type}" Width="160" HorizontalAlignment="Left"
-                                          Foreground="Black" Background="White" Padding="8,4"/>
+                                          Foreground="{DynamicResource TextBrush}" Background="{DynamicResource FieldBackground}" Padding="8,4">
+                                                    <ComboBox.ItemContainerStyle>
+                                                        <Style TargetType="ComboBoxItem">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                                                            <Setter Property="Background" Value="{DynamicResource FieldBackground}"/>
+                                                            <Setter Property="Padding" Value="8,4"/>
+                                                        </Style>
+                                                    </ComboBox.ItemContainerStyle>
+                                                </ComboBox>
                                             </DockPanel>
 
                                             <StackPanel Visibility="{Binding IsCatalog, Converter={StaticResource BoolToVis}}">
