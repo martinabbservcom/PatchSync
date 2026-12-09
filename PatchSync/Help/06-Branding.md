@@ -10,6 +10,9 @@ PatchSync looks for branding.json in this order and uses the first one it finds:
 
 1. %APPDATA%\PatchSync\branding.json. This applies to your Windows user only, whichever way PatchSync is installed.
 2. The data folder: next to PatchSync.exe for a portable or per-user install, or C:\ProgramData\PatchSync for an all-users install. This applies to everyone who uses that copy.
+3. Next to PatchSync.exe, even for an all-users install in Program Files (Windows asks for administrator approval to put a file there).
+
+The file must be called exactly branding.json. A name such as branding.plexsys.json is not read. The logo file named inside it must sit in the same folder.
 
 The logo image sits in the same folder as the branding.json that names it.
 

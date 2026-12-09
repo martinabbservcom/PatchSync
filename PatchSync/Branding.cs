@@ -34,6 +34,7 @@ public static class Branding
         {
             var path = Path.Combine(AppPaths.UserSettingsDir, "branding.json");      // per-user override
             if (!File.Exists(path)) path = AppPaths.DataPath("branding.json");              // beside the exe, or the shared ProgramData folder
+            if (!File.Exists(path)) path = Path.Combine(AppPaths.ExeDir, "branding.json");   // all-users installs: also accept it next to the exe in Program Files
             if (!File.Exists(path)) return;
             var b = JsonSerializer.Deserialize<BrandingFile>(File.ReadAllText(path), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             if (b is null || !b.Active) return;
