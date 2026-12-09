@@ -15,8 +15,8 @@ Nothing here is affiliated with or endorsed by ClamAV, Cisco or Microsoft. A cle
 
 ## 1.1 Get ClamAV (on the internet-connected PC)
 
-1. Open https://www.clamav.net/downloads and download the Windows x64 .zip (for example clamav-1.5.5.win.x64.zip).
-2. Check the download is genuine: compare its SHA256 with the value shown for that file on the ClamAV GitHub release page, or verify the .sig file as described on the download page.
+1. In PatchSync, tick the ClamAV-Windows package and click its download arrow. PatchSync finds the latest ClamAV release on GitHub, downloads the Windows x64 .zip (for example clamav-1.5.5.win.x64.zip) into Repo\\Latest\\ClamAV-Windows and checks its SHA256 against the value GitHub publishes for that file. The Hash Checked light turns green when it matches (red means do not use it).
+2. If you prefer to do it by hand: download the Windows x64 .zip from https://www.clamav.net/downloads, then compare its SHA256 with the value shown for that file on the ClamAV GitHub release page, or verify the .sig file as described on the download page.
 
         Get-FileHash .\clamav-1.5.5.win.x64.zip -Algorithm SHA256
 
@@ -28,7 +28,7 @@ Nothing here is affiliated with or endorsed by ClamAV, Cisco or Microsoft. A cle
 
 ## 1.3 Carry across to the Sheep Dip PC
 
-Copy the ClamAV .zip, the Repo\Latest folder and the SheepDip kit folder (Install-SheepDip.ps1, Scan-File.ps1, Update-ClamDB.ps1) using your approved media. Use the Help window's Save sheep-dip scripts button in PatchSync to create the kit folder.
+Copy the ClamAV .zip (it is in Repo\Latest\ClamAV-Windows), the Repo\Latest folder and the SheepDip kit folder (Install-SheepDip.ps1, Scan-File.ps1, Update-ClamDB.ps1) using your approved media. Use the Help window's Save sheep-dip scripts button in PatchSync to create the kit folder.
 
 ## 1.4 Install (on the Sheep Dip PC)
 

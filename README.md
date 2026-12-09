@@ -148,3 +148,8 @@ On first launch a downloaded copy offers to install itself: for the current user
 ## What's new in 1.6.2
 
 - Right-click **Open its folder** asks whether to create the folder when it does not exist yet (handy for Manual downloads), instead of opening the repository root.
+
+## What's new in 1.6.3
+
+- **ClamAV for Windows (x64)** is now a package: PatchSync finds the latest release on GitHub, downloads the Windows zip into `Repo\Latest\ClamAV-Windows` and checks its SHA256 against the value GitHub publishes. The ClamAV virus databases row sits under it. This replaces the manual download in the Sheep Dip instructions.
+- Manual packages show **In repo <version>**, reading the version from the saved file (or its file name), and **Manual Check** in the Latest column.

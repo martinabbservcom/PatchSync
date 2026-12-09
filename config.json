@@ -99,6 +99,21 @@
                         "SignerName":  "Microsoft"
                     },
                     {
+                        "Name":  "ClamAV-Windows",
+                        "Enabled":  false,
+                        "Type":  "Web",
+                        "Url":  "https://github.com/Cisco-Talos/clamav/releases/download/clamav-{version}/clamav-{version}.win.x64.zip",
+                        "VerifySignature":  false,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "SignerName":  "",
+                        "VersionUrl":  "https://api.github.com/repos/Cisco-Talos/clamav/releases/latest",
+                        "VersionRegex":  "\"tag_name\":\\s*\"clamav-([\\d.]+)\"",
+                        "PdqSkip":  true,
+                        "HashUrl":  "https://api.github.com/repos/Cisco-Talos/clamav/releases/latest"
+                    },
+                    {
                         "Name":  "ClamAV-Databases",
                         "Enabled":  false,
                         "Type":  "ClamAV",
@@ -107,7 +122,8 @@
                         "VerifySignature":  false,
                         "Query":  "",
                         "Include":  "",
-                        "Exclude":  ""
+                        "Exclude":  "",
+                        "Parent":  "ClamAV-Windows"
                     },
                     {
                         "Name":  "DotNet8-DesktopRuntime-x64",

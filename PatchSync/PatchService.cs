@@ -110,7 +110,7 @@ public sealed class PatchService
             int verified = 0, unknown = 0; string algoUsed = "";
             foreach (var p in paths)
             {
-                var expected = text is not null ? Integrity.FindInText(text, p.name) : Integrity.FromCatalogFileName(p.name);
+                var expected = text is not null ? Integrity.FindHash(text, p.name) : Integrity.FromCatalogFileName(p.name);
                 if (expected is null) { unknown++; continue; }
                 algoUsed = Integrity.AlgorithmName(expected.Length);
                 var actual = await Integrity.ComputeAsync(p.path, expected.Length, ct);
@@ -723,6 +723,23 @@ public sealed class PatchService
     string ManualDir(PatchRow row) => Path.Combine(DirectDir, row.Name);
     public string FolderFor(PatchRow row) => ManualDir(row);
 
+    /// <summary>The version of a manually saved file: the version stored inside an .exe/.dll/.msi-style file if it has one, otherwise a version number in its file name.</summary>
+    static string DetectVersion(FileInfo f)
+    {
+        try
+        {
+            var vi = FileVersionInfo.GetVersionInfo(f.FullName);
+            foreach (var v in new[] { vi.ProductVersion, vi.FileVersion })
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(v ?? "", @"\d+(\.\d+)+");
+                if (m.Success && m.Value.Any(c => c is >= '1' and <= '9')) return m.Value;
+            }
+        }
+        catch { }
+        var n = System.Text.RegularExpressions.Regex.Match(Path.GetFileNameWithoutExtension(f.Name), @"\d+(\.\d+)+");
+        return n.Success ? n.Value : "";
+    }
+
     async Task CheckManualAsync(PatchRow row, CancellationToken ct)
     {
         try
@@ -731,7 +748,7 @@ public sealed class PatchService
             var manifest = Manifest.Load(DirectDir);
             manifest.Entries.TryGetValue(row.Name, out var have);
             var want = (row.WantVersion ?? "").Trim();
-            row.LatestKb = want; row.CatalogId = "manual";
+            row.LatestKb = "Manual Check"; row.CatalogId = "manual";
             row.LatestTitle = string.IsNullOrWhiteSpace(row.Url) ? "Download the file yourself" : "Download the file yourself from the link in Package details";
 
             var files = Directory.Exists(dir)
@@ -760,18 +777,22 @@ public sealed class PatchService
                 list.Add(old);
             }
             row.LatestTitle = files[0].Name;
-            var found = want.Length == 0 || files.Any(f => f.Name.Contains(want, StringComparison.OrdinalIgnoreCase));
+            var versions = files.Select(DetectVersion).ToList();
+            var ver = versions[0];
+            var found = want.Length == 0
+                || files.Any(f => f.Name.Contains(want, StringComparison.OrdinalIgnoreCase))
+                || versions.Any(v => v.Length > 0 && (v == want || v.StartsWith(want + ".", StringComparison.OrdinalIgnoreCase)));
             var entry = changed || have is null
                 ? new ManifestEntry { Title = files[0].Name, Folder = row.Name, Files = list, Downloaded = files[0].LastWriteTime.ToString("s") }
                 : have;
-            entry.KB = found && want.Length > 0 ? want : files[0].Name;
+            entry.KB = ver.Length > 0 ? ver : found && want.Length > 0 ? want : files[0].Name;
             if (changed) { manifest.Entries[row.Name] = entry; await VerifyIntegrityAsync(row, DirectDir, entry, ct); }
             manifest.Save(DirectDir);
 
             ShowIntegrity(row, entry);
             row.RepoKb = entry.KB; row.Size = DirectClient.FormatSize(list.Sum(x => x.Bytes));
-            if (found) { row.Status = PatchStatus.UpToDate; row.StatusText = want.Length > 0 ? $"Have {want}" : $"Have {files[0].Name}"; }
-            else { row.Status = PatchStatus.UpdateAvailable; row.StatusText = $"Have {files[0].Name}, need {want}"; }
+            if (found) { row.Status = PatchStatus.UpToDate; row.StatusText = $"In repo {(ver.Length > 0 ? ver : want.Length > 0 ? want : files[0].Name)}"; }
+            else { row.Status = PatchStatus.UpdateAvailable; row.StatusText = $"In repo {(ver.Length > 0 ? ver : files[0].Name)}, need {want}"; }
         }
         catch (OperationCanceledException)
         {

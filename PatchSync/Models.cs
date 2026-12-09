@@ -95,7 +95,7 @@ public sealed class AppConfig
         ["Win11-24H2"] = "Microsoft Windows 11 24H2", ["Win11-25H2"] = "Microsoft Windows 11 25H2", ["Win11-26H2"] = "Microsoft Windows 11 26H2",
         ["Server2022"] = "Microsoft Windows Server 2022", ["Server2025"] = "Microsoft Windows Server 2025",
         ["DotNet8-DesktopRuntime-x64"] = "Microsoft .NET 8 Desktop Runtime (x64)", ["Edge-Enterprise-x64"] = "Microsoft Edge Enterprise (x64)",
-        ["Defender-Definitions"] = "Microsoft Defender definitions",
+        ["Defender-Definitions"] = "Microsoft Defender definitions", ["ClamAV-Windows"] = "ClamAV for Windows (x64)", ["ClamAV-Databases"] = "ClamAV virus databases",
         ["Win11-24H2-DotNet"] = ".NET Framework update",
         ["Server2022-DotNet-35-48-481"] = ".NET Framework 3.5, 4.8 and 4.8.1", ["Server2022-DotNet-35-48"] = ".NET Framework 3.5 and 4.8",
         ["Server2022-DotNet-35-481"] = ".NET Framework 3.5 and 4.8.1", ["Server2025-DotNet-35-481"] = ".NET Framework 3.5 and 4.8.1",
@@ -140,6 +140,9 @@ public sealed class AppConfig
                 t.Enabled = false;
                 Targets.Add(t); added++;
                 Migrated.Add($"{t.Name}: new in this version, added (switched off)");
+                if (t.Name.Equals("ClamAV-Windows", StringComparison.OrdinalIgnoreCase))
+                    foreach (var d in Targets.Where(x => x.Name.Equals("ClamAV-Databases", StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(x.Parent)))
+                        d.Parent = t.Name;   // the virus databases sit under the ClamAV program
             }
         }
         var names = def.Targets.Select(t => t.Name).Concat(seen).Distinct(StringComparer.OrdinalIgnoreCase).ToList();

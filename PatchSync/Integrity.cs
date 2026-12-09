@@ -36,6 +36,29 @@ public static class Integrity
     }
 
     /// <summary>Finds the hash for a file in a vendor's checksum page or file: the line naming the file, or a lone hash.</summary>
+    /// <summary>The hash for a file from a checksum page, or from a GitHub release (api.github.com/repos/.../releases/latest), whose assets carry a "digest" of the form sha256:...</summary>
+    public static string? FindHash(string text, string fileName)
+    {
+        var t = text.TrimStart();
+        if (t.StartsWith('{'))
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(text);
+                if (doc.RootElement.TryGetProperty("assets", out var assets) && assets.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (var a in assets.EnumerateArray())
+                        if (a.TryGetProperty("name", out var n) && string.Equals(n.GetString(), fileName, StringComparison.OrdinalIgnoreCase)
+                            && a.TryGetProperty("digest", out var d) && d.GetString() is { } dg && dg.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                            return dg[7..].ToUpperInvariant();
+                    return null;   // a release page that does not list this file: do not guess from other files' digests
+                }
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
+        return FindInText(text, fileName);
+    }
+
     public static string? FindInText(string text, string fileName)
     {
         var token = new Regex(@"(?<![0-9a-fA-F])[0-9a-fA-F]{32,128}(?![0-9a-fA-F])");
