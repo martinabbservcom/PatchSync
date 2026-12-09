@@ -227,8 +227,15 @@ public sealed class PatchService
 
     // ---- Office: a customised installer built with the Office Deployment Tool (setup.exe /download config.xml) ----
     // Layout: <repo>\Direct\<Name>\setup.exe, config.xml, Install-Office.cmd and the downloaded Office\Data folder: carry that folder across.
-    static string OfficeConfigPath(PatchRow row) =>
-        Path.GetFullPath(string.IsNullOrWhiteSpace(row.ConfigFile) ? "office-config.xml" : row.ConfigFile, AppPaths.DataDir);
+    // A bare file name is looked for beside the exe first, then in the data folder (they differ for all-users installs).
+    // An absolute path is used as is. If nothing is found, the data folder is where a default gets created.
+    static string OfficeConfigPath(PatchRow row)
+    {
+        var name = string.IsNullOrWhiteSpace(row.ConfigFile) ? "office-config.xml" : row.ConfigFile.Trim();
+        if (Path.IsPathRooted(name)) return Path.GetFullPath(name);
+        var besideExe = Path.GetFullPath(name, AppContext.BaseDirectory);
+        return File.Exists(besideExe) ? besideExe : Path.GetFullPath(name, AppPaths.DataDir);
+    }
 
     static string FileStamp(string path)
     {

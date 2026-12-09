@@ -326,7 +326,7 @@
                                                 <DockPanel Style="{StaticResource FormRow}">
                                                     <TextBlock Style="{StaticResource FormLabel}" Text="config.xml"/>
                                                     <TextBox Text="{Binding ConfigFile, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldTextBox}" Padding="8,5"
-                                                             ToolTip="Full path of your Office config.xml. Leave blank to use office-config.xml in the PatchSync data folder (a default is created there the first time)."/>
+                                                             ToolTip="Name of the Office config.xml to use, e.g. config.plexsys.xml. It is looked for in the same folder as PatchSync.exe, then the data folder. A full path also works. Leave blank for office-config.xml."/>
                                                 </DockPanel>
                                             </StackPanel>
 

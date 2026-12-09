@@ -144,7 +144,7 @@ public sealed class MainViewModel : Observable
     {
         _config = AppConfig.Load(ConfigPath);
         _service = new PatchService(_config.RepositoryPath) { Log = Append };
-        foreach (var t in _config.Targets) Rows.Add(PatchRow.From(t));
+        foreach (var t in _config.Targets) { var row = PatchRow.From(t); Rows.Add(row); WatchEnabled(row); }
 
         var today = DateTime.Today;
         Month = PatchTuesday.CycleMonth(today);
@@ -160,7 +160,7 @@ public sealed class MainViewModel : Observable
         DownloadOutdatedCommand = Cmd(() => Run(() => Download(r => r.Enabled && r.Status == PatchStatus.UpdateAvailable)));
         ExportPdqCommand = Cmd(() => { ExportPdq(); return Task.CompletedTask; });
         SaveCommand = Cmd(() => { Save(); return Task.CompletedTask; });
-        AddCommand = Cmd(() => { Rows.Add(new PatchRow { Name = "New-Package", Query = "{YYYY-MM} ", Exclude = "Preview|Dynamic" }); return Task.CompletedTask; });
+        AddCommand = Cmd(() => { var nr = new PatchRow { Name = "New-Package", Query = "{YYYY-MM} ", Exclude = "Preview|Dynamic" }; Rows.Add(nr); WatchEnabled(nr); return Task.CompletedTask; });
         RemoveCommand = Cmd(() => { if (SelectedRow is not null) Rows.Remove(SelectedRow); return Task.CompletedTask; });
         VerifyHashCommand = Cmd(async () =>
         {
@@ -224,6 +224,14 @@ public sealed class MainViewModel : Observable
         }
         catch (Exception ex) { Append("PDQ export failed: " + ex.Message); MessageBox.Show(ex.Message, "Export to PDQ"); }
     }
+
+    // Ticking or unticking On saves the list straight away.
+    void WatchEnabled(PatchRow row) => row.PropertyChanged += (_, e) =>
+    {
+        if (e.PropertyName != nameof(PatchRow.Enabled)) return;
+        try { _config.Targets = Rows.Select(r => r.ToConfig()).ToList(); _config.Save(ConfigPath); }
+        catch (Exception ex) { Append("Could not save the list: " + ex.Message); }
+    };
 
     void Save()
     {

@@ -26,7 +26,7 @@ Install-Office.cmd in the same folder runs exactly that line. In PDQ Deploy make
 
 ## Which config.xml is used
 
-PatchSync uses the file named in the config.xml box. If the box is empty it uses office-config.xml in the PatchSync data folder (next to the exe, or C:\ProgramData\PatchSync for an all-users install). The same file is used for every download, and a copy is placed beside setup.exe in the output folder, so the installer always matches it.
+PatchSync uses the file named in the config.xml box. Type just a file name (for example config.plexsys.xml) and it is looked for in the same folder as PatchSync.exe, then in the PatchSync data folder (C:\ProgramData\PatchSync for an all-users install). A full path also works. Make one Office row per install type, each pointing at its own config file. If the box is empty it uses office-config.xml. The same file is used for every download, and a copy is placed beside setup.exe in the output folder, so the installer always matches it.
 
 PatchSync remembers a short fingerprint of the file. If you change config.xml the row turns amber and says config.xml changed, so you know to download again. It also turns amber each new month, because Microsoft publishes new Office builds monthly and a download gets the latest build for your channel.
 
