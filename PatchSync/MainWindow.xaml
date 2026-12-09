@@ -74,6 +74,7 @@
                         <x:Array Type="{x:Type sys:String}" xmlns:sys="clr-namespace:System;assembly=System.Runtime">
                             <sys:String>Catalog</sys:String>
                             <sys:String>Url</sys:String>
+                            <sys:String>ClamAV</sys:String>
                         </x:Array>
                     </DataGridComboBoxColumn.ItemsSource>
                 </DataGridComboBoxColumn>

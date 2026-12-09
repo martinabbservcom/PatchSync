@@ -18,6 +18,7 @@ public sealed class PatchService
     public async Task CheckAsync(PatchRow row, string month, CancellationToken ct = default)
     {
         row.LastChecked = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+        if (row.IsClam) { await CheckClamAsync(row); return; }
         if (row.IsUrl) { await CheckUrlAsync(row, ct); return; }
         try
         {
@@ -124,8 +125,93 @@ public sealed class PatchService
         }
     }
 
+    // ---- ClamAV: mirrored with ClamAV's own cvdupdate tool (pip install cvdupdate) ----
+    // Layout: <repo>\Direct\<Name>\db\ (the databases to copy across) and ...\cvdupdate\ (the tool's own config and logs).
+    static readonly TimeSpan ClamMaxAge = TimeSpan.FromHours(24);
+
+    Task CheckClamAsync(PatchRow row)
+    {
+        Manifest.Load(DirectDir).Entries.TryGetValue(row.Name, out var have);
+        row.CatalogId = "clam";
+        row.LatestTitle = "ClamAV virus databases (cvdupdate)";
+        row.LatestKb = "";
+        if (have is null || !DateTime.TryParse(have.Downloaded, out var when))
+        { row.RepoKb = ""; row.Status = PatchStatus.UpdateAvailable; row.StatusText = "Not downloaded"; return Task.CompletedTask; }
+
+        row.RepoKb = when.ToString("yyyy-MM-dd HH:mm");
+        row.Size = DirectClient.FormatSize(have.Files.Sum(f => f.Bytes));
+        // cvdupdate is itself rate-limit aware, so "old" simply means it is worth running again.
+        if (DateTime.Now - when > ClamMaxAge)
+        { row.Status = PatchStatus.UpdateAvailable; row.StatusText = "Last updated over 24h ago"; }
+        else
+        { row.Status = PatchStatus.UpToDate; row.StatusText = "Up to date"; }
+        return Task.CompletedTask;
+    }
+
+    async Task DownloadClamAsync(PatchRow row, CancellationToken ct)
+    {
+        try
+        {
+            var root = Path.Combine(DirectDir, row.Name);
+            var db = Path.Combine(root, "db");
+            var tool = Path.Combine(root, "cvdupdate");
+            var cfg = Path.Combine(tool, "config.json");
+            Directory.CreateDirectory(db); Directory.CreateDirectory(Path.Combine(tool, "logs"));
+            var cmd = string.IsNullOrWhiteSpace(row.Command) ? "cvdupdate" : row.Command;
+
+            if (!File.Exists(cfg))   // keep all cvdupdate state in the repository, not in the user profile
+                await RunToolAsync(cmd, new[] { "config", "set", "-c", cfg, "-d", db, "-l", Path.Combine(tool, "logs") }, ct);
+            Log($"[{row.Name}] running cvdupdate update ...");
+            await RunToolAsync(cmd, new[] { "update", "-c", cfg }, ct);
+
+            var files = new List<ManifestFile>();
+            foreach (var f in Directory.EnumerateFiles(db).Where(f => f.EndsWith(".cvd", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".cld", StringComparison.OrdinalIgnoreCase)))
+            {
+                await using var fs = File.OpenRead(f);
+                files.Add(new ManifestFile { File = Path.Combine("db", Path.GetFileName(f)), SHA256 = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct)), Bytes = new FileInfo(f).Length });
+            }
+            if (files.Count == 0) throw new InvalidOperationException("cvdupdate finished but no .cvd/.cld databases were found.");
+
+            var manifest = Manifest.Load(DirectDir);
+            manifest.Entries[row.Name] = new ManifestEntry
+                { Title = "ClamAV databases", KB = "", Folder = row.Name, Files = files, Downloaded = DateTime.Now.ToString("s") };
+            manifest.Save(DirectDir);
+            Log($"[{row.Name}] done: {files.Count} database files in {db}");
+            await CheckAsync(row, "", ct);
+        }
+        catch (Exception ex)
+        {
+            row.Status = PatchStatus.Error; row.StatusText = "Update failed";
+            Log($"[{row.Name}] failed: {ex.Message}");
+        }
+    }
+
+    async Task RunToolAsync(string command, string[] args, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo(command)
+            { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        Process p;
+        try { p = Process.Start(psi)!; }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            throw new InvalidOperationException($"Could not run '{command}'. Install ClamAV's mirror tool with 'pip install cvdupdate', " +
+                "or set this package's Command to the full path of cvdupdate.exe.");
+        }
+        using (p)
+        {
+            var stdout = p.StandardOutput.ReadToEndAsync(ct);
+            var stderr = p.StandardError.ReadToEndAsync(ct);
+            await p.WaitForExitAsync(ct);
+            foreach (var line in ((await stdout) + "\n" + (await stderr)).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                Log("    " + line.TrimEnd());
+            if (p.ExitCode != 0) throw new InvalidOperationException($"{Path.GetFileName(command)} exited with code {p.ExitCode}.");
+        }
+    }
+
     public async Task DownloadAsync(PatchRow row, string month, CancellationToken ct = default)
     {
+        if (row.IsClam) { await DownloadClamAsync(row, ct); return; }
         if (row.IsUrl) { await DownloadUrlAsync(row, ct); return; }
         try
         {

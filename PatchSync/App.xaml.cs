@@ -15,6 +15,11 @@ public partial class App : Application
             Shutdown(await MainViewModel.RunUpdateAsync());
             return;
         }
+        if (e.Args.Contains("--export-pdq"))
+        {
+            Shutdown(await MainViewModel.RunExportPdqAsync());
+            return;
+        }
         if (e.Args.Contains("--check"))
         {
             Shutdown(await MainViewModel.RunCheckOnlyAsync(only));
@@ -30,4 +35,5 @@ public partial class App : Application
         new MainWindow().Show();
     }
 }
+
 

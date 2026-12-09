@@ -16,6 +16,8 @@ Copyright (c) 2026 Abbserv.com - released under the [MIT License](LICENSE). The 
 - Status light per package: green (up to date), amber (new or newer version available), red (failed), grey (not published yet / not checked).
 - **Catalog packages:** finds the month's update in the Microsoft Update Catalog (for example Windows 11 or Windows Server cumulative updates and .NET Framework updates) by search query plus include/exclude regex.
 - **Direct URL packages:** downloads a fixed link (for example Defender definitions, Edge Enterprise) and detects changes from HTTP headers.
+- **ClamAV databases** mirrored with ClamAV's own [cvdupdate](https://github.com/Cisco-Talos/cvdupdate) tool (`pip install cvdupdate`), kept inside the repository.
+- **PDQ Deploy export:** one package file per downloaded installer, ready to import.
 - Verifies the Microsoft Authenticode signature (optional for direct URLs) and records SHA256 hashes in a `manifest.json`, so you can verify files after the transfer.
 - Headless mode for a scheduled task: `PatchSync.exe --auto`.
 - Checks GitHub Releases for a newer PatchSync and can update itself (SHA256-verified, asks first).
@@ -35,7 +37,7 @@ Repo\Direct\<Package>\<file>          direct-URL packages (replaced in place)
 Repo\Direct\manifest.json
 ```
 
-Command line: `--auto` (check and download), `--check` (write `PatchSync-check.txt`), `--update` (install the latest release),
+Command line: `--auto` (check and download), `--check` (write `PatchSync-check.txt`), `--update` (install the latest release), `--export-pdq`,
 and `--only <PackageName>` to limit the first two to one package.
 
 ### Scheduling
@@ -44,13 +46,21 @@ and `--only <PackageName>` to limit the first two to one package.
 
 ### Deploying with PDQ Deploy
 
-Create a package per OS with a step such as `wusa.exe "<file>.msu" /quiet /norestart`, pointing at the repository folder.
-Automatic PDQ package export is planned but not implemented yet.
+Click **Export to PDQ**. One `.xml` package file is written per installer to `Repo\PDQ\<yyyy-MM>\`; import them in PDQ Deploy
+(File > Import). Set `PdqSourcePath` in `config.json` to where the repository lives as PDQ sees it on the air-gapped side, for example
+`\\server\PatchRepo`; the packages point at that location. The format follows a PDQ Deploy 19 export template, so import one first and check
+it before relying on the rest. `.msu` files use `/quiet /norestart`, `.msi` files `/qn /norestart`. ClamAV databases are data, not installers, so they are not exported.
+
+### ClamAV
+
+Install Python and run `pip install cvdupdate`, then set the `ClamAV-Databases` package to `Enabled`. PatchSync runs `cvdupdate update` with its config
+and logs kept under `Repo\Direct\ClamAV-Databases\` (nothing is written to your user profile). Copy the `db` folder across and point your ClamAV
+mirror or `freshclam` at it. Set `Command` to the full path of `cvdupdate.exe` if it is not on PATH.
 
 ## Notes and limits
 
 - The Microsoft Update Catalog has no official API; PatchSync reads its web pages, so a layout change on Microsoft's side can break catalog lookups.
-- Some vendors (for example ClamAV's CDN) block generic download clients; use the vendor's recommended mirroring tool for those.
+- Some vendors block generic download clients (ClamAV's CDN does), which is why ClamAV uses its own mirroring tool.
 - Downloads requiring a login (for example Broadcom, Omnissa, HYCU) are not supported.
 
 ## Build

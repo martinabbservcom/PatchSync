@@ -31,11 +31,15 @@ public sealed class TargetConfig
     public string Type { get; set; } = "Catalog"; // "Catalog" (Update Catalog search) or "Url" (direct download)
     public string Url { get; set; } = "";         // Type=Url: the download link (redirects are followed)
     public bool VerifySignature { get; set; }     // Type=Url: require a valid Microsoft Authenticode signature
+    public string Command { get; set; } = "";     // Type=ClamAV: path to cvdupdate (default: "cvdupdate" on PATH)
 }
 
 public sealed class AppConfig
 {
     public string RepositoryPath { get; set; } = "";
+    /// <summary>Where the repository will live as seen by PDQ Deploy on the air-gapped side (for example \\server\PatchRepo).
+    /// Used only when exporting PDQ packages; empty means the repository path on this machine.</summary>
+    public string PdqSourcePath { get; set; } = "";
     public List<TargetConfig> Targets { get; set; } = new();
 
     static readonly JsonSerializerOptions Opts = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
@@ -146,12 +150,14 @@ public sealed class PatchRow : Observable
     public string Url { get => _url; set => Set(ref _url, value); }
     public bool VerifySignature { get => _verify; set => Set(ref _verify, value); }
     public bool IsUrl => Type.Equals("Url", StringComparison.OrdinalIgnoreCase);
+    public bool IsClam => Type.Equals("ClamAV", StringComparison.OrdinalIgnoreCase);
+    public string Command { get; set; } = "";
 
     public static PatchRow From(TargetConfig t) => new()
         { Name = t.Name, Enabled = t.Enabled, Query = t.Query, Include = t.Include, Exclude = t.Exclude,
-          Type = t.Type, Url = t.Url, VerifySignature = t.VerifySignature };
+          Type = t.Type, Url = t.Url, VerifySignature = t.VerifySignature, Command = t.Command };
 
     public TargetConfig ToConfig() => new()
         { Name = Name, Enabled = Enabled, Query = Query, Include = Include, Exclude = Exclude,
-          Type = Type, Url = Url, VerifySignature = VerifySignature };
+          Type = Type, Url = Url, VerifySignature = VerifySignature, Command = Command };
 }

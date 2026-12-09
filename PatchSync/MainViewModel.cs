@@ -21,7 +21,6 @@ public sealed class MainViewModel : Observable
 
     readonly AppConfig _config;
     readonly PatchService _service;
-    readonly IPdqExporter _pdq = new NotAvailable();
     readonly List<AsyncCommand> _commands = new();
     bool _busy; string _log = ""; string _nextText = "";
 
@@ -136,8 +135,7 @@ public sealed class MainViewModel : Observable
         CheckCommand = Cmd(() => Run(CheckAll));
         DownloadSelectedCommand = Cmd(() => Run(() => Download(r => r.Selected)));
         DownloadOutdatedCommand = Cmd(() => Run(() => Download(r => r.Enabled && r.Status == PatchStatus.UpdateAvailable)));
-        ExportPdqCommand = Cmd(() => { try { _pdq.Export(RepositoryPath, Month, Manifest.Load(Path.Combine(RepositoryPath, Month)).Entries.Values, ""); }
-                                       catch (Exception ex) { MessageBox.Show(ex.Message, "Export to PDQ"); } return Task.CompletedTask; });
+        ExportPdqCommand = Cmd(() => { ExportPdq(); return Task.CompletedTask; });
         SaveCommand = Cmd(() => { Save(); return Task.CompletedTask; });
         AddCommand = Cmd(() => { Rows.Add(new PatchRow { Name = "New-Package", Query = "{YYYY-MM} ", Exclude = "Preview|Dynamic" }); return Task.CompletedTask; });
         RemoveCommand = Cmd(() => { if (SelectedRow is not null) Rows.Remove(SelectedRow); return Task.CompletedTask; });
@@ -169,11 +167,35 @@ public sealed class MainViewModel : Observable
         foreach (var r in list) await _service.DownloadAsync(r, Month);
     }
 
+    void ExportPdq()
+    {
+        try
+        {
+            var src = string.IsNullOrWhiteSpace(_config.PdqSourcePath) ? RepositoryPath : _config.PdqSourcePath;
+            var r = PdqExporter.Export(RepositoryPath, src, Month);
+            Append($"PDQ export: {r.Written} package file(s) written to {r.OutputDir} (installer paths point at {src}).");
+            if (string.IsNullOrWhiteSpace(_config.PdqSourcePath))
+                Append("Tip: set PdqSourcePath in config.json to the repository location as PDQ Deploy sees it, e.g. \\\\server\\PatchRepo.");
+            Process.Start("explorer.exe", r.OutputDir);
+        }
+        catch (Exception ex) { Append("PDQ export failed: " + ex.Message); MessageBox.Show(ex.Message, "Export to PDQ"); }
+    }
+
     void Save()
     {
         _config.Targets = Rows.Select(r => r.ToConfig()).ToList();
         _config.Save(ConfigPath);
         Append("Package list saved to " + ConfigPath);
+    }
+
+    /// <summary>Headless PDQ export (same code as the button).</summary>
+    public static Task<int> RunExportPdqAsync()
+    {
+        var cfg = AppConfig.Load(ConfigPath);
+        var src = string.IsNullOrWhiteSpace(cfg.PdqSourcePath) ? cfg.RepositoryPath : cfg.PdqSourcePath;
+        var r = PdqExporter.Export(cfg.RepositoryPath, src, PatchTuesday.CycleMonth(DateTime.Today));
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "PatchSync-pdq.txt"), $"{r.Written} written, {r.Skipped} skipped, {r.OutputDir}");
+        return Task.FromResult(0);
     }
 
     /// <summary>Headless check only (same code path as the Check button). Writes PatchSync-check.txt next to the exe.</summary>
@@ -214,4 +236,6 @@ public sealed class MainViewModel : Observable
         return failed == 0 ? 0 : 1;
     }
 }
+
+
 

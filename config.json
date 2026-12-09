@@ -78,34 +78,16 @@
                         "Exclude":  ""
                     },
                     {
-                        "Name":  "ClamAV-main",
+                        "Name":  "ClamAV-Databases",
                         "Enabled":  false,
-                        "Type":  "Url",
-                        "Url":  "http://database.clamav.net/main.cvd",
-                        "VerifySignature":  false,
-                        "Query":  "",
-                        "Include":  "",
-                        "Exclude":  ""
-                    },
-                    {
-                        "Name":  "ClamAV-daily",
-                        "Enabled":  false,
-                        "Type":  "Url",
-                        "Url":  "http://database.clamav.net/daily.cvd",
-                        "VerifySignature":  false,
-                        "Query":  "",
-                        "Include":  "",
-                        "Exclude":  ""
-                    },
-                    {
-                        "Name":  "ClamAV-bytecode",
-                        "Enabled":  false,
-                        "Type":  "Url",
-                        "Url":  "http://database.clamav.net/bytecode.cvd",
+                        "Type":  "ClamAV",
+                        "Command":  "cvdupdate",
+                        "Url":  "",
                         "VerifySignature":  false,
                         "Query":  "",
                         "Include":  "",
                         "Exclude":  ""
                     }
-                ]
+                ],
+    "PdqSourcePath":  ""
 }
