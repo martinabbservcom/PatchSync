@@ -27,6 +27,7 @@
                 <Button Content="Install update" Command="{Binding InstallUpdateCommand}"
                         Visibility="{Binding UpdateAvailable, Converter={StaticResource BoolToVis}}"/>
                 <Button Content="Check app update" Command="{Binding CheckAppUpdateCommand}"/>
+                <Button Content="Help" Click="Help_Click"/>
                 <Button Content="About" Click="About_Click" Margin="0"/>
             </StackPanel>
             <TextBlock Text="{Binding NextText}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -90,4 +91,5 @@
                  VerticalScrollBarVisibility="Auto" TextChanged="Log_TextChanged"/>
     </Grid>
 </Window>
+
 

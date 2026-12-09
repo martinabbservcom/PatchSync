@@ -10,6 +10,11 @@ public partial class App : Application
         var i = Array.IndexOf(e.Args, "--only");
         var only = i >= 0 && i + 1 < e.Args.Length ? e.Args[i + 1] : null;
         Updater.CleanupOld();
+        if (e.Args.Contains("--help"))
+        {
+            new HelpWindow { WindowStartupLocation = WindowStartupLocation.CenterScreen }.Show();
+            return;
+        }
         if (e.Args.Contains("--update"))
         {
             Shutdown(await MainViewModel.RunUpdateAsync());
@@ -35,5 +40,6 @@ public partial class App : Application
         new MainWindow().Show();
     }
 }
+
 
 

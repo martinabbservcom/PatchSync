@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>PatchSync</AssemblyName>
     <RootNamespace>PatchSync</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,7 +19,10 @@
   <ItemGroup>
     <!-- Shipped as an embedded default so the single exe can create its own config.json on first run. -->
     <EmbeddedResource Include="..\config.json" LogicalName="default-config.json" />
+    <!-- Sheep-dip kit: shown in the Help window and written out by "Save sheep-dip scripts". -->
+    <EmbeddedResource Include="..\SheepDip\*" LogicalName="sheepdip/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
+
 

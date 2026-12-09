@@ -51,19 +51,28 @@ Click **Export to PDQ**. One `.xml` package file is written per installer to `Re
 `\\server\PatchRepo`; the packages point at that location. The format follows a PDQ Deploy 19 export template, so import one first and check
 it before relying on the rest. `.msu` files use `/quiet /norestart`, `.msi` files `/qn /norestart`. ClamAV databases are data, not installers, so they are not exported.
 
-### ClamAV
+### ClamAV and the Sheep Dip PC
 
-Install Python and run `pip install cvdupdate`, then set the `ClamAV-Databases` package to `Enabled`. PatchSync runs `cvdupdate update` with its config
-and logs kept under `Repo\Direct\ClamAV-Databases\` (nothing is written to your user profile). Copy the `db` folder across and point your ClamAV
-mirror or `freshclam` at it. Set `Command` to the full path of `cvdupdate.exe` if it is not on PATH.
+PatchSync mirrors the ClamAV virus definitions (install Python and `pip install cvdupdate`, then enable the `ClamAV-Databases` package). The **Help**
+button in the app has the full guide, and **Save sheep-dip scripts...** writes the kit to a folder. The same files are in [SheepDip/](SheepDip/):
 
+- [Instructions.md](SheepDip/Instructions.md): install ClamAV as a Windows service on a standalone Sheep Dip PC, scan files, update definitions and the program.
+- `Install-SheepDip.ps1`: one-time setup (config, service, Explorer right-click entry "Scan with ClamAV (Sheep Dip)").
+- `Scan-File.ps1`: scans a file or folder, shows CLEAN / INFECTED / ERROR, writes `<name>.clamav-scan.txt` (result, SHA256, date, user, ClamAV and definition version) next to the item and appends to a CSV log.
+- `Update-ClamDB.ps1`: verifies (ClamAV signature check, SHA256 against the manifest) and installs new definitions, then reloads the service.
+
+PatchSync stores its ClamAV mirror under `Repo\Direct\ClamAV-Databases\` and writes nothing to your user profile. Set `Command` to the full path of `cvdupdate.exe` if it is not on PATH.
 ## Notes and limits
 
 - The Microsoft Update Catalog has no official API; PatchSync reads its web pages, so a layout change on Microsoft's side can break catalog lookups.
 - Some vendors block generic download clients (ClamAV's CDN does), which is why ClamAV uses its own mirroring tool.
 - Downloads requiring a login (for example Broadcom, Omnissa, HYCU) are not supported.
 
-## Build
+## Build and release
+
+`Release.ps1` is a maintainer script that builds, hashes and publishes a GitHub release (not needed to use the tool).
+
+
 
 Requires the .NET SDK (10.0): `dotnet build PatchSync`. Release build:
 `dotnet publish PatchSync -c Release -r win-x64 --self-contained -p:PublishSingleFile=true`.
