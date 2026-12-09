@@ -29,8 +29,12 @@ Write-Host "Releasing $tag"
 
 if (git status --porcelain) { throw 'Uncommitted changes: commit them first so the tag matches the build.' }
 if (-not $DryRun) {
-    gh release view $tag 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) { throw "Release $tag already exists. Bump <Version> in PatchSync.csproj." }
+    # gh writes "release not found" to stderr, which Windows PowerShell 5.1 treats as an error under 'Stop'.
+    $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    gh release view $tag *> $null
+    $exists = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = $previous
+    if ($exists) { throw "Release $tag already exists. Bump <Version> in PatchSync.csproj." }
 }
 
 Remove-Item publish -Recurse -Force -ErrorAction SilentlyContinue
