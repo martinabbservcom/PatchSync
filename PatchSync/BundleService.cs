@@ -21,6 +21,81 @@ public static class BundleService
         public string PatchSyncVersion { get; set; } = "";
         public string ClamAvDatabases { get; set; } = "";
         public List<BundleFile> Files { get; set; } = new();
+        public List<BundleFile> Settings { get; set; } = new();   // branding and Office config files that travel with the repository
+    }
+
+    const string SettingsPrefix = "Settings/";
+
+    /// <summary>
+    /// Branding (branding.json and its logo) and the Office config.xml files that exist where PatchSync runs (beside the exe, or in the data folder).
+    /// Returned as (file name in the bundle, full path).
+    /// </summary>
+    public static List<(string Name, string Path)> CollectSettings(IEnumerable<TargetConfig> targets)
+    {
+        var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var dirs = new[] { AppPaths.ExeDir, AppPaths.DataDir }.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        void Add(string name, string? path) { if (path is not null && File.Exists(path) && !found.ContainsKey(name)) found[name] = path; }
+
+        foreach (var d in dirs)
+        {
+            var b = System.IO.Path.Combine(d, "branding.json");
+            if (!File.Exists(b) || found.ContainsKey("branding.json")) continue;
+            Add("branding.json", b);
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(b));
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                    if (prop.Name.Equals("LogoFile", StringComparison.OrdinalIgnoreCase) && prop.Value.GetString() is { Length: > 0 } logo)
+                        Add(System.IO.Path.GetFileName(logo), System.IO.Path.GetFullPath(logo, d));   // relative to branding.json, or absolute
+            }
+            catch { }
+        }
+        foreach (var t in targets.Where(t => t.Type.Equals("Office", StringComparison.OrdinalIgnoreCase)))
+        {
+            var p = PatchService.OfficeConfigPath(t.ConfigFile);
+            Add(System.IO.Path.GetFileName(p), p);
+        }
+        return found.Select(kv => (kv.Key, kv.Value)).ToList();
+    }
+
+    /// <summary>
+    /// Puts one settings file into <paramref name="destDir"/> when it is missing there, differs, and is newer than the copy already there.
+    /// Returns true if the file was written.
+    /// </summary>
+    public static bool ApplySettingsFile(string name, byte[] content, DateTime written, string destDir)
+    {
+        var dest = System.IO.Path.Combine(destDir, System.IO.Path.GetFileName(name));
+        if (File.Exists(dest))
+        {
+            if (SHA256.HashData(File.ReadAllBytes(dest)).AsSpan().SequenceEqual(SHA256.HashData(content))) return false;   // same content
+            if (File.GetLastWriteTime(dest) >= written) return false;                                                     // the local copy is newer
+        }
+        Directory.CreateDirectory(destDir);
+        File.WriteAllBytes(dest, content);
+        File.SetLastWriteTime(dest, written);
+        return true;
+    }
+
+    /// <summary>A branding.json whose logo is an absolute path would point nowhere on the other PC: returns a copy that names just the logo file (shipped beside it), or null if nothing needs changing.</summary>
+    static byte[]? FixLogoPath(string brandingPath)
+    {
+        try
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(brandingPath)) as System.Text.Json.Nodes.JsonObject;
+            var key = node?.Select(kv => kv.Key).FirstOrDefault(k => k.Equals("LogoFile", StringComparison.OrdinalIgnoreCase));
+            if (node is null || key is null || node[key]?.GetValue<string>() is not { } logo || !System.IO.Path.IsPathRooted(logo)) return null;
+            node[key] = System.IO.Path.GetFileName(logo);
+            return System.Text.Encoding.UTF8.GetBytes(node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Where a branding or config file has to go on this PC so it is picked up (branding.json can also be a per-user override that wins over the shared one).</summary>
+    public static IEnumerable<string> SettingsTargets(string name)
+    {
+        yield return AppPaths.DataDir;
+        if (name.Equals("branding.json", StringComparison.OrdinalIgnoreCase) && File.Exists(System.IO.Path.Combine(AppPaths.UserSettingsDir, "branding.json")))
+            yield return AppPaths.UserSettingsDir;
     }
 
     static bool Skip(string rel) => rel.EndsWith(".part", StringComparison.OrdinalIgnoreCase)
@@ -40,7 +115,7 @@ public static class BundleService
         return Convert.ToHexString(h.GetHashAndReset());
     }
 
-    public static async Task<(int Files, long Bytes)> ExportAsync(string repo, string zipPath, Action<string> log, CancellationToken ct)
+    public static async Task<(int Files, long Bytes)> ExportAsync(string repo, string zipPath, IEnumerable<TargetConfig> targets, Action<string> log, CancellationToken ct)
     {
         repo = Path.GetFullPath(repo);
         if (Path.GetFullPath(zipPath).StartsWith(repo + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
@@ -61,7 +136,7 @@ public static class BundleService
             await using var fs = new FileStream(zipPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1 << 16, useAsync: true);
             using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
 
-            async Task AddAsync(string full, string entryName, bool listed)
+            async Task AddAsync(string full, string entryName, List<BundleFile>? listed)
             {
                 var entry = zip.CreateEntry(entryName, CompressionLevel.Fastest);
                 entry.LastWriteTime = File.GetLastWriteTime(full);
@@ -72,16 +147,29 @@ public static class BundleService
                     done += n;
                     if (DateTime.Now - last > TimeSpan.FromSeconds(3)) { last = DateTime.Now; log($"  {done * 100 / Math.Max(1, total)}%  {DirectClient.FormatSize(done)} of {DirectClient.FormatSize(total)}  ({Path.GetFileName(full)})"); }
                 }, ct);
-                if (listed) info.Files.Add(new BundleFile { Path = entryName, SHA256 = sha, Bytes = src.Length });
+                listed?.Add(new BundleFile { Path = entryName, SHA256 = sha, Bytes = src.Length });
             }
 
-            foreach (var (full, rel) in files) await AddAsync(full, RepoPrefix + rel.Replace('\\', '/'), true);
+            foreach (var (full, rel) in files) await AddAsync(full, RepoPrefix + rel.Replace('\\', '/'), info.Files);
 
             // The program and settings that travel with the repository (not listed in bundle.json's repository files).
             var self = AppPaths.ExePath;
-            if (File.Exists(self)) await AddAsync(self, "PatchSync.exe", false);
+            if (File.Exists(self)) await AddAsync(self, "PatchSync.exe", null);
             var cfg = AppPaths.DataPath("config.json");
-            if (File.Exists(cfg)) await AddAsync(cfg, "config.json", false);
+            if (File.Exists(cfg)) await AddAsync(cfg, "config.json", null);
+            // branding and Office config.xml files found where PatchSync runs, so both sides look the same
+            foreach (var (name, path) in CollectSettings(targets))
+            {
+                var bytes = name.Equals("branding.json", StringComparison.OrdinalIgnoreCase) ? FixLogoPath(path) : null;
+                if (bytes is null) await AddAsync(path, SettingsPrefix + name, info.Settings);
+                else
+                {
+                    var e = zip.CreateEntry(SettingsPrefix + name); e.LastWriteTime = File.GetLastWriteTime(path);
+                    await using (var w = e.Open()) await w.WriteAsync(bytes, ct);
+                    info.Settings.Add(new BundleFile { Path = SettingsPrefix + name, SHA256 = Convert.ToHexString(SHA256.HashData(bytes)), Bytes = bytes.Length });
+                }
+                log($"Including {name} (branding / Office settings found beside PatchSync).");
+            }
             var marker = zip.CreateEntry("airgap.txt");
             await using (var w = new StreamWriter(marker.Open())) await w.WriteAsync("Air-gapped PC: this file switches PatchSync to air-gapped mode.\r\n");
 
@@ -92,7 +180,7 @@ public static class BundleService
         return (files.Count, total);
     }
 
-    public sealed record ImportResult(BundleInfo Info, int Files, long Bytes, List<string> Problems, bool HasConfig, bool HasExe);
+    public sealed record ImportResult(BundleInfo Info, int Files, long Bytes, List<string> Problems, bool HasConfig, bool HasExe, List<string> SettingsUpdated);
 
     public static async Task<ImportResult> ImportAsync(string zipPath, string repo, Action<string> log, CancellationToken ct)
     {
@@ -145,7 +233,22 @@ public static class BundleService
         if (removed > 0) log($"Removed {removed} older file(s) that the new bundle replaces.");
 
         ClearScanResults(repo);   // nothing imported has been scanned on this PC yet
-        return new ImportResult(info, count, done, problems, zip.GetEntry("config.json") is not null, zip.GetEntry("PatchSync.exe") is not null);
+
+        // Branding and Office config files: bring this PC in line with the connected PC when the bundle's copy is newer.
+        var updated = new List<string>();
+        foreach (var s in info.Settings)
+        {
+            var entry = zip.GetEntry(s.Path);
+            if (entry is null || !s.Path.StartsWith(SettingsPrefix)) { problems.Add($"{s.Path}: listed in the bundle but missing from it"); continue; }
+            byte[] data;
+            await using (var es = entry.Open()) { using var ms = new MemoryStream(); await es.CopyToAsync(ms, ct); data = ms.ToArray(); }
+            if (!Convert.ToHexString(SHA256.HashData(data)).Equals(s.SHA256, StringComparison.OrdinalIgnoreCase)) { problems.Add($"{s.Path}: SHA256 does not match the bundle's list, not applied"); continue; }
+            var name = s.Path[SettingsPrefix.Length..];
+            var changed = false;
+            foreach (var dir in SettingsTargets(name)) changed |= ApplySettingsFile(name, data, entry.LastWriteTime.LocalDateTime, dir);
+            if (changed) { updated.Add(name); log($"Updated {name} from the bundle."); }
+        }
+        return new ImportResult(info, count, done, problems, zip.GetEntry("config.json") is not null, zip.GetEntry("PatchSync.exe") is not null, updated);
     }
 
     /// <summary>Switches every Scanned light off (the files just arrived and have not been scanned here).</summary>

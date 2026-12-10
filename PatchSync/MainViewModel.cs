@@ -306,7 +306,7 @@ public sealed class MainViewModel : Observable
             InitialDirectory = DriveInfo.GetDrives().FirstOrDefault(d => d.DriveType == DriveType.Removable && d.IsReady)?.RootDirectory.FullName ?? "",
         };
         if (dlg.ShowDialog() != true) return;
-        var (files, bytes) = await BundleService.ExportAsync(RepositoryPath, dlg.FileName, Append, ct);
+        var (files, bytes) = await BundleService.ExportAsync(RepositoryPath, dlg.FileName, _config.Targets, Append, ct);
         Append($"Bundle written: {dlg.FileName} ({files} repository files, {DirectClient.FormatSize(bytes)} before compression). Copy it to the air-gapped PC; it carries PatchSync.exe too.");
         Process.Start("explorer.exe", $"/select,\"{dlg.FileName}\"");
     }
@@ -348,6 +348,15 @@ public sealed class MainViewModel : Observable
             var code = AppPaths.Kind == InstallKind.Machine ? Installer.RunElevatedExe(exe, "--install-machine --airgap") : null;
             if (code == 0) { Process.Start(new ProcessStartInfo(Path.Combine(AppPaths.MachineInstallDir, "PatchSync.exe")) { UseShellExecute = true }); Application.Current.Shutdown(); }
             else Append("PatchSync was not upgraded (it needs to be installed for all users, and the administrator prompt accepted).");
+            return;
+        }
+
+        if (r.SettingsUpdated.Count > 0)
+        {
+            Append($"Branding / settings updated from the bundle ({string.Join(", ", r.SettingsUpdated)}); restarting PatchSync to pick them up.");
+            MessageBox.Show($"Updated from the bundle: {string.Join(", ", r.SettingsUpdated)}.\n\nPatchSync restarts now to pick them up.", "Import bundle", MessageBoxButton.OK, MessageBoxImage.Information);
+            Process.Start(new ProcessStartInfo(AppPaths.ExePath) { UseShellExecute = true });
+            Application.Current.Shutdown();
         }
     }
 

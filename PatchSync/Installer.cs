@@ -79,6 +79,13 @@ public static class Installer
             if (File.Exists(from) && !File.Exists(to) && !string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) File.Copy(from, to);
         }
         CopyBrandingLogo(sourceDir, dataDir);
+        // A transfer bundle unzipped beside this exe carries branding and Office config files in a Settings folder: take the newer ones.
+        var settings = Path.Combine(sourceDir, "Settings");
+        if (Directory.Exists(settings))
+            foreach (var f in Directory.GetFiles(settings))
+            {
+                try { BundleService.ApplySettingsFile(Path.GetFileName(f), File.ReadAllBytes(f), File.GetLastWriteTime(f), dataDir); } catch { }
+            }
         // Air-gapped PC: the marker lives in the data folder, so every user of this PC gets the stripped-down program.
         if (airGap || File.Exists(Path.Combine(sourceDir, "airgap.txt")))
             File.WriteAllText(Path.Combine(dataDir, "airgap.txt"), "Air-gapped PC: this file switches PatchSync to air-gapped mode. Delete it to switch the download features back on.\r\n");

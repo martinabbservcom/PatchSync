@@ -15,6 +15,10 @@ PatchSync can run on both sides of the gap. On the connected PC it downloads. On
 
 The two lines at the top of the window show whether ClamAV and Microsoft Defender are up to date on this PC (green), have something newer waiting in the repository or are more than a week old (amber), or are missing (red).
 
+## Branding and Office settings travel too
+
+If branding.json (and its logo) or the Office config.xml files named by your Office packages exist beside PatchSync on the connected PC, they go into the bundle. When the bundle is imported, the air-gapped PC updates its own copies if the bundle's are newer, and PatchSync restarts to pick them up. A copy on the air-gapped PC that is newer than the bundle's is left alone.
+
 ## Databases must not be stale
 
 Files should not be newer than the virus databases that check them. If the installed databases are more than a week older than the newest file in the repository, Scan refuses to run and offers to install the databases held in the repository. If those are not new enough either, update **ClamAV virus databases** on the connected PC and make a new bundle.

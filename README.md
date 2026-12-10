@@ -161,3 +161,8 @@ On first launch a downloaded copy offers to install itself: for the current user
 - **Import** (browse to the zip, e.g. on a USB drive) unzips into the local repository, replacing older files, verifies every file against the bundle and resets the new **Scanned** light. **Install ClamAV** sets up PatchSync's own ClamAV from the repository (greyed out once installed). **Scan** runs it over each package and records who scanned what, when, and with which databases; it is refused when the databases are more than a week older than the newest file. After a scan the installed ClamAV is brought up to date from the repository.
 - **Install Defender update** installs the Defender definitions from the repository, and two status lines at the top show whether ClamAV and Defender are up to date on the air-gapped PC.
 - The install window now recommends installing for all users.
+
+## What's new in 1.7.1
+
+- The transfer bundle now carries your **branding** (`branding.json` and its logo) and the **Office config.xml** files found beside PatchSync (or in its data folder). On import, the air-gapped PC updates its copies when the bundle's are newer, even if PatchSync was installed earlier, and restarts itself to pick them up.
+- HYCU-Licensing is no longer in the built-in package list.
