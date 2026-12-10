@@ -42,6 +42,36 @@ public partial class App : Application
         catch (Exception ex) { MessageBox.Show("Install failed, running from here instead.\n\n" + ex.Message, "Install PatchSync"); return false; }
     }
 
+    /// <summary>This copy was opened from a download or a bundle on a PC that already has PatchSync installed:
+    /// upgrade that install (if this copy is newer) without asking, then open it. Returns true when handled.</summary>
+    bool UpgradeExisting()
+    {
+        var found = Installer.FindExisting();
+        if (found is null) return false;
+        var (exe, machine) = found.Value;
+        try
+        {
+            Version? have = null;
+            try { have = Version.Parse(System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).ProductVersion!.Split('+', '-')[0]); } catch { }
+            if (have is null || have < Updater.Current)
+            {
+                if (machine)
+                {
+                    try { File.Delete(Installer.InstallLogPath); } catch { }
+                    var code = Installer.RunElevated("--install-machine");
+                    if (code != 0) MessageBox.Show(code is null
+                        ? "The upgrade was cancelled, so the installed version will be opened as it is."
+                        : "The upgrade failed, so the installed version will be opened as it is.\n\n" + InstallError(), "Upgrade PatchSync");
+                }
+                else exe = Installer.InstallForUser();
+            }
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+            Shutdown(0);
+            return true;
+        }
+        catch (Exception ex) { MessageBox.Show("Could not upgrade the installed PatchSync, running from here instead.\n\n" + ex.Message, "Upgrade PatchSync"); return false; }
+    }
+
     static void LogCrash(Exception? ex, string where)
     {
         try { File.AppendAllText(AppPaths.DataPath("PatchSync-error.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  [{where}] v{Updater.Current}{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}"); } catch { }
@@ -78,6 +108,7 @@ public partial class App : Application
             Shutdown(0);
             return;
         }
+        if (Installer.ShouldUpgradeExisting(e.Args) && UpgradeExisting()) return;
         if (Installer.ShouldOffer(e.Args) && OfferInstall()) return;
         if (e.Args.Contains("--help"))
         {

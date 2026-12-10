@@ -18,6 +18,22 @@ public static class Installer
         return !File.Exists(DeclinedFile);
     }
 
+    /// <summary>The PatchSync already installed on this PC (all users first, then this user), or null when there is none.</summary>
+    public static (string Exe, bool Machine)? FindExisting()
+    {
+        var m = Path.Combine(AppPaths.MachineInstallDir, "PatchSync.exe");
+        if (File.Exists(m)) return (m, true);
+        var u = Path.Combine(AppPaths.UserInstallDir, "PatchSync.exe");
+        if (File.Exists(u)) return (u, false);
+        return null;
+    }
+
+    /// <summary>True when a downloaded or bundle copy is opened normally on a PC that already has PatchSync installed:
+    /// that install is upgraded without asking, then opened.</summary>
+    public static bool ShouldUpgradeExisting(string[] args) =>
+        args.Length == 0 && AppPaths.Kind == InstallKind.Portable
+        && !File.Exists(Path.Combine(AppPaths.ExeDir, "portable.txt")) && FindExisting() is not null;
+
     public static void RememberRunFromHere()
     {
         try { Directory.CreateDirectory(AppPaths.UserSettingsDir); File.WriteAllText(DeclinedFile, "{ \"RunFromHere\": true }"); } catch { }

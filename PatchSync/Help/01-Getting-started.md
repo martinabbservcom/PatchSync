@@ -6,7 +6,7 @@ PatchSync is independent open-source software from Abbserv.com. It is not affili
 
 ## Installing PatchSync
 
-The first time you open a downloaded copy, PatchSync offers to install itself:
+If PatchSync is already installed on the PC, opening a newer downloaded copy upgrades the installed one without asking and opens it. Otherwise, the first time you open a downloaded copy, PatchSync offers to install itself:
 
 - Install for me only (recommended): copies the program to %LOCALAPPDATA%\Programs\PatchSync and adds a Start menu shortcut. No administrator rights are needed and updates install themselves. A new config uses a Documents\PatchSync Repository folder for downloads.
 - Install for all users: asks for administrator approval and copies the program to C:\Program Files\PatchSync. Settings, branding and the repository go in C:\ProgramData\PatchSync, which every user of the PC can change. Installing an update then asks for administrator approval each time.

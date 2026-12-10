@@ -221,3 +221,7 @@ On first launch a downloaded copy offers to install itself: for the current user
 ## What's new in 1.8.10
 
 - **Next-step guide on the connected PC.** Only one button is highlighted at a time: Check for updates when you first open the program, then Download all outdated if anything is out of date, then Export transfer bundle once the repository is up to date.
+
+## What's new in 1.8.11
+
+- **Opening a newer copy upgrades the installed one.** Run PatchSync.exe from a bundle or download on a PC that already has PatchSync installed (all users or current user) and it upgrades that install without asking, then opens it. A copy that is older than the installed one never downgrades it.
