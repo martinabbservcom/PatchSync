@@ -112,6 +112,11 @@ public sealed class MainViewModel : Observable
         catch (Exception ex) { Log("failed: " + ex.Message); return 1; }
     }
 
+    public ObservableCollection<ImportRow> ImportJobs { get; } = new();
+    string _importIntegrity = "";
+    public string ImportIntegrity { get => _importIntegrity; private set => Set(ref _importIntegrity, value); }
+    public ICommand ImportFilesCommand { get; private set; } = null!;
+    public ICommand ImportFolderCommand { get; private set; } = null!;
     public ICommand ExportBundleCommand { get; }
     public ICommand ImportBundleCommand { get; }
     public ICommand InstallAvCommand { get; }
@@ -175,7 +180,9 @@ public sealed class MainViewModel : Observable
         _commands.Add(_installAv); InstallAvCommand = _installAv;
         _installDef = new AsyncCommand(() => Run(InstallDefender), () => !IsBusy && LocalDefender.RepoIsNewer(RepositoryPath));
         _commands.Add(_installDef); InstallDefenderCommand = _installDef;
-        if (IsAirGapped) RefreshAvStatus();
+        if (IsAirGapped) { RefreshAvStatus(); LoadImportLog(); }
+        ImportFilesCommand = Cmd(() => Run(ct => ImportFlow(PickFiles(), ct), showLog: false));
+        ImportFolderCommand = Cmd(() => Run(ct => ImportFlow(PickFolder(), ct), showLog: false));
         ScanCommand = Cmd(() => Run(ScanAll));
         CheckCommand = Cmd(() => Run(CheckAll));
         DownloadOutdatedCommand = Cmd(DownloadOrStop, needsIdle: false);
@@ -203,9 +210,9 @@ public sealed class MainViewModel : Observable
     bool _canStop;
     public string DownloadButtonText => CanStop ? "Stop" : "Download all outdated";
 
-    async Task Run(Func<CancellationToken, Task> work)
+    async Task Run(Func<CancellationToken, Task> work, bool showLog = true)
     {
-        BottomTab = 1;      // show the log while something is running
+        if (showLog) BottomTab = 1;      // show the log while something is running
         IsBusy = true;
         using var cts = _cts = new CancellationTokenSource();
         CanStop = true;
@@ -434,16 +441,17 @@ public sealed class MainViewModel : Observable
     }
 
     /// <summary>Scanning is refused when the virus databases are more than a week older than the newest file to scan.</summary>
-    async Task<bool> DatabasesFreshEnough()
+    async Task<bool> DatabasesFreshEnough(DateTime? newestFile = null)
     {
         if (!LocalAv.Installed)
         {
             if (MessageBox.Show("ClamAV is not installed on this PC yet. Install it from the repository now?", "Scan", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
             if (!await InstallAvAsync() || !LocalAv.Installed) return false;
         }
-        DateTime? newest = null;
-        foreach (var r in Rows.Where(r => !r.IsClam))
-            if (_service.FindEntry(r) is { } f && DateTime.TryParse(f.Entry.Downloaded, out var d) && (newest is null || d > newest)) newest = d;
+        DateTime? newest = newestFile;
+        if (newest is null)
+            foreach (var r in Rows.Where(r => !r.IsClam))
+                if (_service.FindEntry(r) is { } f && DateTime.TryParse(f.Entry.Downloaded, out var d) && (newest is null || d > newest)) newest = d;
         var dbDate = LocalAv.DbDate(LocalAv.DbDir)!.Value;
         if (newest is null || newest.Value - dbDate <= LocalAv.Grace) return true;
 
@@ -472,9 +480,26 @@ public sealed class MainViewModel : Observable
             if (Directory.Exists(folder)) { if (!folders.Contains(folder, StringComparer.OrdinalIgnoreCase)) folders.Add(folder); }
             r.StatusText = "Scanning ..."; r.IsActive = true;
         }
-        Append($"One scan over {folders.Count} folders; loading the virus databases takes a minute or two first ...");
+        Append($"One scan over {folders.Count} folders. Loading the virus databases takes a minute or two first, then progress is shown here and on each row.");
+        foreach (var r in list) { r.Progress = 0; r.StatusText = "Waiting for ClamAV to load ..."; }
+        var started = DateTime.Now; var lastLog = DateTime.MinValue; var lastPct = -1;
+        void Report(LocalAv.ScanProgress sp)
+        {
+            foreach (var r in list.Where(r => string.Equals(_service.ScanFolder(r), sp.Folder, StringComparison.OrdinalIgnoreCase)))
+            {
+                r.Progress = sp.FolderTotal == 0 ? 100 : sp.FolderDone * 100.0 / sp.FolderTotal;
+                r.StatusText = sp.FolderDone >= sp.FolderTotal ? "Scanned, finishing ..." : $"Scanning: file {sp.FolderDone} of {sp.FolderTotal}";
+            }
+            var pct = sp.BytesTotal == 0 ? 100 : (int)(sp.BytesDone * 100 / sp.BytesTotal);
+            if (pct != lastPct && (pct - lastPct >= 10 || DateTime.Now - lastLog > TimeSpan.FromSeconds(60) || pct == 100))
+            {
+                lastPct = pct; lastLog = DateTime.Now;
+                var el = DateTime.Now - started;
+                Append($"Scan {pct}%  -  {sp.Done} of {sp.Total} files, {DirectClient.FormatSize(sp.BytesDone)} of {DirectClient.FormatSize(sp.BytesTotal)}  ({el:h\\:mm\\:ss} elapsed; now at {sp.Current})");
+            }
+        }
         Dictionary<string, LocalAv.ScanResult> results;
-        try { results = folders.Count == 0 ? new() : await LocalAv.ScanAsync(folders, Append, ct); }
+        try { results = folders.Count == 0 ? new() : await LocalAv.ScanAsync(folders, Append, Report, ct); }
         finally { foreach (var r in list) r.IsActive = false; }
         foreach (var r in list)
         {
@@ -497,6 +522,81 @@ public sealed class MainViewModel : Observable
         }
         RefreshAvStatus();
         if (LocalDefender.RepoIsNewer(RepositoryPath)) Append("The repository holds newer Defender definitions: use Install Defender update.");
+    }
+
+    // ---- File imports: files brought in on a USB stick, scanned, and recorded permanently ----
+    public ObservableCollection<string> ImportMonths { get; } = new();
+    string _importMonth = ImportLog.CurrentMonth;
+    /// <summary>The month whose log is shown. The list starts on the current month (so it is "cleared" each month); earlier months can be picked and are read-only.</summary>
+    public string SelectedImportMonth
+    {
+        get => _importMonth;
+        set { if (value is not null && Set(ref _importMonth, value)) LoadImportLog(); }
+    }
+
+    void LoadImportLog()
+    {
+        var months = ImportLog.Months();
+        if (!ImportMonths.SequenceEqual(months)) { ImportMonths.Clear(); foreach (var m in months) ImportMonths.Add(m); Raise(nameof(SelectedImportMonth)); }
+        var (jobs, integrity, _) = ImportLog.Load(_importMonth);
+        ImportJobs.Clear();
+        foreach (var j in jobs.OrderByDescending(j => j.Seq)) ImportJobs.Add(new ImportRow(j));
+        ImportIntegrity = integrity + (_importMonth == ImportLog.CurrentMonth ? "" : "   (an earlier month: view only)");
+    }
+
+    static string? RemovableRoot() => DriveInfo.GetDrives().FirstOrDefault(d => d.DriveType == DriveType.Removable && d.IsReady)?.RootDirectory.FullName;
+
+    static List<string>? PickFiles()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Choose the files (or compressed folders) to scan", Multiselect = true, InitialDirectory = RemovableRoot() ?? "", Filter = "All files (*.*)|*.*" };
+        return dlg.ShowDialog() == true ? dlg.FileNames.ToList() : null;
+    }
+
+    static List<string>? PickFolder()
+    {
+        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Choose the folder to scan", InitialDirectory = RemovableRoot() ?? "" };
+        return dlg.ShowDialog() == true ? new List<string> { dlg.FolderName } : null;
+    }
+
+    async Task ImportFlow(List<string>? chosen, CancellationToken ct)
+    {
+        if (chosen is null || chosen.Count == 0) return;
+        var ask = new ImportDetailsWindow(chosen) { Owner = Application.Current.MainWindow };
+        if (ask.ShowDialog() != true) return;
+
+        // the same rule as the repository scan: the virus databases may not be more than a week older than the newest file
+        var times = chosen.Select(p => Directory.Exists(p) ? Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories).Select(File.GetLastWriteTime).DefaultIfEmpty(DateTime.MinValue).Max() : File.GetLastWriteTime(p)).ToList();
+        if (!await DatabasesFreshEnough(times.Count == 0 ? null : times.Max())) return;
+
+        var row = new ImportRow(new ImportJob { When = DateTime.Now.ToString("yyyy-MM-dd HH:mm"), ImportedBy = ask.ImportedBy, Purpose = ask.Purpose, Sources = chosen, Summary = "" }) { Live = "Starting ..." };
+        ImportJobs.Insert(0, row);
+        ImportJob job;
+        try { job = await ImportService.RunAsync(chosen, ask.ImportedBy, ask.Purpose, Append, s => row.Live = s, ct); }
+        catch (Exception ex)
+        {
+            // an import that fails or is stopped is still on the record
+            var stopped = ex is OperationCanceledException;
+            job = new ImportJob
+            {
+                When = DateTime.Now.ToString("yyyy-MM-dd HH:mm"), ImportedBy = ask.ImportedBy, Purpose = ask.Purpose, Sources = chosen, Result = "Error",
+                WindowsUser = $"{Environment.UserDomainName}\\{Environment.UserName} on {Environment.MachineName}",
+                Summary = stopped ? "Stopped before the scan finished: nothing was checked" : "The scan failed: nothing was checked",
+                Notes = stopped ? "The import was stopped before it finished." : "The import failed: " + ex.Message,
+                Engine = $"ClamAV {LocalAv.InstalledVersion}, databases {LocalAv.DbDate(LocalAv.DbDir):yyyy-MM-dd HH:mm}",
+            };
+        }
+        try { ImportLog.Append(job); }
+        catch (Exception ex) { ImportJobs.Remove(row); Append("The import could not be recorded: " + ex.Message); MessageBox.Show(ex.Message, "Import log", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        ImportJobs.Remove(row);
+        SelectedImportMonth = ImportLog.CurrentMonth;   // a new import opens the latest month's log and carries on from there
+        LoadImportLog();
+        Append($"Import {job.Seq} recorded: {job.Result.ToUpperInvariant()} - {job.Summary}");
+    }
+
+    public void OpenImportNotes(ImportRow row)
+    {
+        if (row.Live.Length > 0) return;
+        new ImportNotesWindow(row.Job) { Owner = Application.Current.MainWindow }.ShowDialog();
     }
 
     bool _bulk;

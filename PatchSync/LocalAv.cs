@@ -202,8 +202,18 @@ public static class LocalAv
     /// Scans several folders in one clamscan run (loading the signature databases takes a minute, so once is much quicker than per package)
     /// and sorts what it reports back to the folder each file was in.
     /// </summary>
-    public static async Task<Dictionary<string, ScanResult>> ScanAsync(IReadOnlyList<string> folders, Action<string> log, CancellationToken ct)
+    public sealed record ScanProgress(string Folder, int FolderDone, int FolderTotal, int Done, int Total, long BytesDone, long BytesTotal, string Current);
+
+    public static async Task<Dictionary<string, ScanResult>> ScanAsync(IReadOnlyList<string> folders, Action<string> log, Action<ScanProgress>? progress, CancellationToken ct)
     {
+        // what is on disk, so progress can be shown as files and bytes done (clamscan lists one line per top-level file)
+        var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        var folderTotal = folders.ToDictionary(f => f, f => 0, StringComparer.OrdinalIgnoreCase);
+        var folderDone = folders.ToDictionary(f => f, f => 0, StringComparer.OrdinalIgnoreCase);
+        foreach (var f in folders.Where(Directory.Exists))
+            foreach (var file in Directory.EnumerateFiles(f, "*", SearchOption.AllDirectories)) { sizes[file] = new FileInfo(file).Length; folderTotal[f]++; }
+        long bytesTotal = sizes.Values.Sum(), bytesDone = 0; int total = sizes.Count, done = 0;
+
         var psi = new ProcessStartInfo(ScanExe)
         {
             WorkingDirectory = ProgramDir, UseShellExecute = false, CreateNoWindow = true,
@@ -211,20 +221,15 @@ public static class LocalAv
         };
         foreach (var a in new[]
         {
-            "--database=" + DbDir, "--recursive", "--infected",
+            "--database=" + DbDir, "--recursive",
             // the defaults silently skip files over 100 MB; allow the largest clamscan accepts and report anything it still cannot scan
-            "--max-filesize=4000M", "--max-scansize=4000M", "--max-scantime=3600000", "--alert-exceeds-max=yes",
+            "--max-filesize=2047M", "--max-scansize=4000M", "--max-scantime=3600000", "--alert-exceeds-max=yes",
         }) psi.ArgumentList.Add(a);
         foreach (var f in folders) psi.ArgumentList.Add(f);
 
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("clamscan could not be started");
         using var reg = ct.Register(() => { try { p.Kill(true); } catch { } });
-        var outTask = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
         var errTask = p.StandardError.ReadToEndAsync(CancellationToken.None);
-        await p.WaitForExitAsync(CancellationToken.None);
-        ct.ThrowIfCancellationRequested();
-        var stdout = await outTask; var stderr = (await errTask).Trim();
-        var lines = stdout.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
 
         string? Owner(string line)
         {
@@ -236,6 +241,28 @@ public static class LocalAv
             }
             return null;
         }
+
+        // clamscan prints "<file>: OK" (or "<signature> FOUND" / ERROR) as each file finishes: that is the progress
+        var lines = new List<string>();
+        string? ln;
+        while ((ln = await p.StandardOutput.ReadLineAsync(CancellationToken.None)) is not null)
+        {
+            ln = ln.Trim();
+            if (ln.Length == 0) continue;
+            lines.Add(ln);
+            var sep = ln.LastIndexOf(": ", StringComparison.Ordinal);
+            if (sep <= 0 || !(ln.EndsWith(": OK") || ln.EndsWith("FOUND") || ln.EndsWith("ERROR") || ln.EndsWith("Empty file"))) continue;
+            var path = ln[..sep];
+            done++;
+            if (sizes.TryGetValue(path, out var sz)) bytesDone += sz;
+            var owner = Owner(ln);
+            if (owner is not null) folderDone[owner]++;
+            progress?.Invoke(new ScanProgress(owner ?? "", owner is null ? 0 : folderDone[owner], owner is null ? 0 : folderTotal[owner], done, total, bytesDone, bytesTotal, Path.GetFileName(path)));
+        }
+        await p.WaitForExitAsync(CancellationToken.None);
+        ct.ThrowIfCancellationRequested();
+        var stderr = (await errTask).Trim();
+        var stdout = string.Join("\n", lines);
 
         var found = lines.Where(l => l.EndsWith("FOUND")).ToList();
         var errors = lines.Where(l => l.EndsWith("ERROR") || l.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -261,6 +288,71 @@ public static class LocalAv
         if (summaryErrors > 0 && errors.Count(l => Owner(l) is not null) < summaryErrors)
             foreach (var f in folders.Where(f => result[f].Clean)) result[f] = new ScanResult(false, true, $"clamscan reported {summaryErrors} error(s) it could not tie to a package; see its log");
         if (stderr.Length > 0) log("clamscan: " + (stderr.Length > 400 ? stderr[..400] : stderr));
+        return result;
+    }
+
+    /// <summary>The scan result for one file: "Clean", "Infected" (with the signature) or "NotChecked" (with the reason).</summary>
+    public sealed record FileScan(string Status, string Note);
+
+    /// <summary>
+    /// Scans individual files and reports each one. A file only counts as clean when clamscan printed "OK" for it; anything it
+    /// could not open, could not decrypt, or stopped scanning because of a limit is NotChecked, with the reason.
+    /// </summary>
+    public static async Task<Dictionary<string, FileScan>> ScanFilesAsync(IReadOnlyList<string> files, Action<int, int, string>? progress, CancellationToken ct)
+    {
+        var result = new Dictionary<string, FileScan>(StringComparer.OrdinalIgnoreCase);
+        var done = 0;
+        // clamscan takes the files on its command line, which Windows limits to about 32,000 characters: split very long lists
+        var chunks = new List<List<string>>(); var cur = new List<string>(); var len = 0;
+        foreach (var f in files) { if (len + f.Length + 3 > 24000 && cur.Count > 0) { chunks.Add(cur); cur = new(); len = 0; } cur.Add(f); len += f.Length + 3; }
+        if (cur.Count > 0) chunks.Add(cur);
+
+        foreach (var chunk in chunks)
+        {
+            var psi = new ProcessStartInfo(ScanExe)
+            {
+                WorkingDirectory = ProgramDir, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            foreach (var a in new[]
+            {
+                "--database=" + DbDir, "--max-filesize=2047M", "--max-scansize=4000M", "--max-scantime=3600000",
+                "--alert-exceeds-max=yes", "--alert-encrypted=yes",
+            }) psi.ArgumentList.Add(a);
+            foreach (var f in chunk) psi.ArgumentList.Add(f);
+
+            using var p = Process.Start(psi) ?? throw new InvalidOperationException("clamscan could not be started");
+            using var reg = ct.Register(() => { try { p.Kill(true); } catch { } });
+            var errTask = p.StandardError.ReadToEndAsync(CancellationToken.None);
+            string? ln;
+            while ((ln = await p.StandardOutput.ReadLineAsync(CancellationToken.None)) is not null)
+            {
+                ln = ln.Trim();
+                var sep = ln.LastIndexOf(": ", StringComparison.Ordinal);
+                if (sep <= 0) continue;
+                var path = ln[..sep]; var what = ln[(sep + 2)..];
+                FileScan? r = null;
+                if (what == "OK" || what == "Empty file") r = new FileScan("Clean", what == "OK" ? "" : "Empty file");
+                else if (what.EndsWith(" FOUND"))
+                {
+                    var sig = what[..^6];
+                    if (sig.Contains("Encrypted", StringComparison.OrdinalIgnoreCase)) r = new FileScan("NotChecked", "Encrypted or password-protected: its contents could not be checked (" + sig + ")");
+                    else if (sig.Contains("Limits.Exceeded", StringComparison.OrdinalIgnoreCase)) r = new FileScan("NotChecked", "Too large or too complex to scan completely (" + sig + ")");
+                    else r = new FileScan("Infected", sig);
+                }
+                else if (what.EndsWith(" ERROR") || what.EndsWith("ERROR")) r = new FileScan("NotChecked", "ClamAV could not scan it: " + what.Replace(" ERROR", "").Trim());
+                if (r is null) continue;
+                result[path] = r; done++;
+                progress?.Invoke(done, files.Count, Path.GetFileName(path));
+            }
+            await p.WaitForExitAsync(CancellationToken.None);
+            ct.ThrowIfCancellationRequested();
+            if (p.ExitCode is not (0 or 1))
+            {
+                var why = (await errTask).Trim();
+                foreach (var f in chunk.Where(f => !result.ContainsKey(f))) result[f] = new FileScan("NotChecked", "The scan could not finish: " + (why.Length > 200 ? why[..200] : why));
+            }
+        }
         return result;
     }
 }

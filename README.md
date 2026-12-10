@@ -166,3 +166,9 @@ On first launch a downloaded copy offers to install itself: for the current user
 
 - The transfer bundle now carries your **branding** (`branding.json` and its logo) and the **Office config.xml** files found beside PatchSync (or in its data folder). On import, the air-gapped PC updates its copies when the bundle's are newer, even if PatchSync was installed earlier, and restarts itself to pick them up.
 - HYCU-Licensing is no longer in the built-in package list.
+
+## What's new in 1.8.0
+
+- **File imports** tab on the air-gapped PC: import files, compressed folders or a folder from a USB stick, enter your name and what they are for, and PatchSync scans them with ClamAV. A .zip is opened and each file inside is checked; each import is one row with every file listed in its notes (open them full screen). Files that could not be checked carry a warning and the reason.
+- The import log is **permanent**: encrypted, one file per month (earlier months can be opened read-only), chained so edits, removals or a missing month are detected, with a monthly seal to record off the PC. It survives upgrades and has no delete.
+- The repository scan now shows progress (percentage, files, bytes, time) and no longer asks ClamAV for a file-size limit it does not support.

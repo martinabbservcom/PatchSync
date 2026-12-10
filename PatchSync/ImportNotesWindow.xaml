@@ -1,0 +1,32 @@
+<Window x:Class="PatchSync.ImportNotesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Import record" WindowState="Maximized" WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI" FontSize="13" Icon="logo.ico"
+        Background="{DynamicResource BodyBackground}" Foreground="{DynamicResource TextBrush}">
+    <DockPanel Margin="18">
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+            <TextBlock x:Name="Heading" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock x:Name="Details" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource MutedTextBrush}"/>
+        </StackPanel>
+        <Button DockPanel.Dock="Bottom" Content="Close" HorizontalAlignment="Right" Margin="0,12,0,0" IsCancel="True" IsDefault="True"/>
+        <DataGrid x:Name="FilesGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+                  HeadersVisibility="Column" GridLinesVisibility="Horizontal" SelectionMode="Single" HorizontalScrollBarVisibility="Auto">
+            <DataGrid.RowStyle>
+                <Style TargetType="DataGridRow">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Status}" Value="NotChecked"><Setter Property="Background" Value="#33E0A100"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Infected"><Setter Property="Background" Value="#44D14343"/></DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </DataGrid.RowStyle>
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Result" Binding="{Binding StatusText}" Width="130"/>
+                <DataGridTextColumn Header="File" Binding="{Binding Path}" Width="2*"/>
+                <DataGridTextColumn Header="Size" Binding="{Binding SizeText}" Width="90"/>
+                <DataGridTextColumn Header="Why it was not checked / what was found" Binding="{Binding Note}" Width="2*"/>
+                <DataGridTextColumn Header="SHA256" Binding="{Binding SHA256}" Width="*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</Window>

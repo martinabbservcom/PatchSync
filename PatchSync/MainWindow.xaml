@@ -78,7 +78,7 @@
         <Border Grid.Row="1" Background="{DynamicResource AccentLine}"/>
 
         <!-- Body -->
-        <Grid Grid.Row="2" Margin="18,16,18,16">
+        <Grid x:Name="BodyGrid" Grid.Row="2" Margin="18,16,18,16">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -558,6 +558,50 @@
                         <TextBox Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
                                  Background="Transparent" Foreground="#cfe3ff" BorderThickness="0" CaretBrush="#38bdf8"
                                  VerticalScrollBarVisibility="Auto" TextChanged="Log_TextChanged"/>
+                    </Border>
+                </TabItem>
+                <TabItem x:Name="ImportsTab" Header="File imports" Visibility="Collapsed">
+                    <Border Style="{StaticResource Card}" Padding="12">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                                    <Button Content="Import files..." Command="{Binding ImportFilesCommand}" Style="{StaticResource PrimaryButton}"
+                                            ToolTip="Choose files or compressed folders (for example from a USB stick) to scan and record."/>
+                                    <Button Content="Import a folder..." Command="{Binding ImportFolderCommand}"/>
+                                    <Button Content="Open notes full screen" Click="OpenNotes_Click"
+                                            ToolTip="Shows every file in the selected import, whether it was checked, and why not if it was not."/>
+                                    <TextBlock Text="Month" VerticalAlignment="Center" Margin="12,0,6,0" Foreground="{DynamicResource MutedTextBrush}"/>
+                                    <ComboBox ItemsSource="{Binding ImportMonths}" SelectedItem="{Binding SelectedImportMonth}" Width="110" Style="{StaticResource ThemedComboBox}"
+                                              ToolTip="The list shows one month at a time and starts on the current month. Pick an earlier month to look at its log."/>
+                                </StackPanel>
+                                <TextBlock Text="{Binding ImportIntegrity}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="12,0,0,0" Foreground="{DynamicResource MutedTextBrush}" FontSize="12"/>
+                            </DockPanel>
+                            <!-- a permanent record: rows can be looked at but not changed or deleted -->
+                            <DataGrid x:Name="ImportGrid" ItemsSource="{Binding ImportJobs}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+                                      HeadersVisibility="Column" GridLinesVisibility="Horizontal" SelectionMode="Single" MouseDoubleClick="ImportGrid_DoubleClick">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="" Width="40">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Ellipse Width="16" Height="16" Fill="{Binding Light}" Stroke="#55000000" StrokeThickness="1" HorizontalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="Date" Binding="{Binding When}" Width="125"/>
+                                    <DataGridTextColumn Header="Imported by" Binding="{Binding ImportedBy}" Width="130"/>
+                                    <DataGridTextColumn Header="What it is for" Binding="{Binding Purpose}" Width="190"/>
+                                    <DataGridTextColumn Header="What was imported" Binding="{Binding What}" Width="190"/>
+                                    <DataGridTextColumn Header="Result" Binding="{Binding SummaryText}" Width="230"/>
+                                    <DataGridTemplateColumn Header="Notes (every file)" Width="*">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding NotesPreview}" MaxHeight="48" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" ToolTip="Double-click for the full record"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
                     </Border>
                 </TabItem>
             </TabControl>

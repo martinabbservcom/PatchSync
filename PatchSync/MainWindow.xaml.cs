@@ -31,6 +31,9 @@ public partial class MainWindow : Window
         OnCol.Visibility = UpToDateCol.Visibility = DownloadCol.Visibility = LatestCol.Visibility = Visibility.Collapsed;
         ScanCol.Visibility = Visibility.Visible;
         DetailsTab.Visibility = Visibility.Collapsed;
+        ImportsTab.Visibility = Visibility.Visible;   // the file-import log lives here
+        BodyGrid.RowDefinitions[2].Height = new GridLength(1, GridUnitType.Star);
+        BodyGrid.RowDefinitions[4].Height = new GridLength(1.2, GridUnitType.Star);   // more room for the import list
         vm.BottomTab = 1;
         Title += "  (air-gapped)";
     }
@@ -68,6 +71,12 @@ public partial class MainWindow : Window
     {
         if (((FrameworkElement)sender).DataContext is PatchRow row && DataContext is MainViewModel vm) await vm.DownloadRowAsync(row);
     }
+
+    void OpenNotes_Click(object sender, RoutedEventArgs e)
+    { if (DataContext is MainViewModel vm && ImportGrid.SelectedItem is ImportRow r) vm.OpenImportNotes(r); }
+
+    void ImportGrid_DoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    { if (DataContext is MainViewModel vm && ImportGrid.SelectedItem is ImportRow r) vm.OpenImportNotes(r); }
 
     void Help_Click(object sender, RoutedEventArgs e) => new HelpWindow { Owner = this }.Show();
 

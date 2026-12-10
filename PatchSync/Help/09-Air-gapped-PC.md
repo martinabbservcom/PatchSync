@@ -27,6 +27,25 @@ Files should not be newer than the virus databases that check them. If the insta
 
 Air-gapped mode is switched on by a file called airgap.txt in PatchSync's data folder (or beside the exe). The install window creates it. In this mode the download, update-check, package-editing and self-update features are removed from the window, and the command-line switches that use the internet refuse to run. Delete airgap.txt to switch them back on.
 
+## Importing other files (File imports tab)
+
+For files that are not part of the repository (things people bring in on a USB stick), use the **File imports** tab on the air-gapped PC:
+
+1. Click **Import files...** (or **Import a folder...**) and choose the files, compressed folders (.zip) or folder. The browser starts at a USB drive when one is plugged in.
+2. Enter your name and what the files are for. Both are required and are recorded permanently.
+3. PatchSync scans everything with ClamAV. A .zip is opened and each file inside is checked individually; the zip shows as one row. Several files chosen together also make one row.
+4. The row shows who imported, when, why, the result, and in the Notes column every file with its result. **Open notes full screen** (or double-click the row) shows each file with its size, SHA256, and whether it was checked.
+
+A file that could not be checked (a password-protected or damaged zip, an encrypted file, a file too large for ClamAV, a file that could not be read) is marked with a warning and the reason, and the row is amber. Anything ClamAV flags is red.
+
+The import log cannot be edited or deleted from PatchSync. It is kept in the `ImportLog` folder in PatchSync's data folder, which an upgrade never touches. Do not delete that folder or its `log.key` file: the records cannot be read without the key.
+
+- **One log per month.** The list shows the current month and starts empty each new month. The **Month** box opens any earlier month's log (view only). A new import always goes into the current month and carries on from the last record, including across the month change.
+- **Encrypted and chained.** Each record is encrypted (AES-GCM) with a key that belongs to this PC, and carries a hash of the record before it. If a record is edited, removed or moved, or a whole month's file is removed, the line above the list shows a warning, and no new imports are recorded until an administrator deals with it.
+- **Seal.** The line above the list also shows a short seal for the month (the end of its chain). Write it down somewhere off this PC (a ticket, an email or a log book) at the end of each month. Local files can never be made completely tamper-proof by an administrator who knows how the app works; an outside copy of the seal is what proves later that a month's log has not been changed.
+
+Like the repository scan, importing is refused when the virus databases are more than a week older than the newest file chosen.
+
 ## The record
 
 Every scan is recorded in `ScanLog.txt` in the data folder (time, user, package, result, ClamAV version and database date), and in the repository's manifest.json files.
