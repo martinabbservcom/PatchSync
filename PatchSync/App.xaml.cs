@@ -42,9 +42,26 @@ public partial class App : Application
         catch (Exception ex) { MessageBox.Show("Install failed, running from here instead.\n\n" + ex.Message, "Install PatchSync"); return false; }
     }
 
+    static void LogCrash(Exception? ex, string where)
+    {
+        try { File.AppendAllText(AppPaths.DataPath("PatchSync-error.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  [{where}] v{Updater.Current}{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}"); } catch { }
+    }
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // An unexpected error should be reported and logged, not silently close the program.
+        DispatcherUnhandledException += (_, ev) =>
+        {
+            LogCrash(ev.Exception, "window");
+            if (e.Args.Length == 0)   // the normal window: stay open and say what happened
+            {
+                ev.Handled = true;
+                MessageBox.Show("Something unexpected went wrong, but PatchSync is still open.\n\n" + ev.Exception.Message + "\n\nDetails are in " + AppPaths.DataPath("PatchSync-error.log"), "PatchSync");
+            }
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, ev) => LogCrash(ev.ExceptionObject as Exception, "fatal");
+        TaskScheduler.UnobservedTaskException += (_, ev) => { LogCrash(ev.Exception, "background"); ev.SetObserved(); };
         var i = Array.IndexOf(e.Args, "--only");
         var only = i >= 0 && i + 1 < e.Args.Length ? e.Args[i + 1] : null;
         ThemeManager.Initialize();

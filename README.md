@@ -200,3 +200,9 @@ On first launch a downloaded copy offers to install itself: for the current user
 ## What's new in 1.8.6
 
 - Two new packages in the built-in list (switched off until you tick them): **Delcom SetPID utility (Windows)** and **Delcom Setup utility**, both downloaded from delcomproducts.com and signature-checked. They are left out of the PDQ export (the SetPID tool is a command-line utility, and DelcomSetup's silent switches are not known).
+
+## What's new in 1.8.7
+
+- **Fix:** cancelling or timing out the permission (UAC) prompt when updating an all-users install no longer closes PatchSync; it stays open and says the update was cancelled.
+- An unexpected error now shows a message and is written to `PatchSync-error.log` in the data folder, instead of the program closing without a word.
+- The in-app update no longer fails if a leftover old copy of PatchSync is still locked.

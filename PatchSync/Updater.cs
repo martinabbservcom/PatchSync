@@ -88,8 +88,9 @@ public static class Updater
             if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Downloaded update failed its SHA256 check; not installed.");
 
-            var oldPath = exePath + ".old";
-            if (File.Exists(oldPath)) File.Delete(oldPath);
+            // the running exe cannot be overwritten but can be renamed; the renamed copy is deleted as soon as it is free
+            Installer.RemoveOldCopies(Path.GetDirectoryName(exePath)!);
+            var oldPath = exePath + "." + Guid.NewGuid().ToString("N")[..6] + ".old";
             File.Move(exePath, oldPath);
             try { File.Move(newPath, exePath); }
             catch { File.Move(oldPath, exePath); throw; }   // roll back so the app is never left without an exe

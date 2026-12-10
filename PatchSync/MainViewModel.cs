@@ -72,7 +72,9 @@ public sealed class MainViewModel : Observable
         if (AppPaths.Kind == InstallKind.Machine && !AppPaths.IsAdmin)
         {
             // Program Files is not writable by normal users: let an elevated copy do the update, then reopen unelevated.
-            Process.Start(new ProcessStartInfo(AppPaths.ExePath, "--update-and-restart") { UseShellExecute = true, Verb = "runas" });
+            try { Process.Start(new ProcessStartInfo(AppPaths.ExePath, "--update-and-restart") { UseShellExecute = true, Verb = "runas" }); }
+            catch (System.ComponentModel.Win32Exception)   // the permission prompt was cancelled or timed out: stay open
+            { Append("Update cancelled: Windows did not give permission to update PatchSync."); return; }
             Application.Current.Shutdown();
             return;
         }
