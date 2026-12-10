@@ -264,7 +264,11 @@ public static class LocalAv
         var stderr = (await errTask).Trim();
         var stdout = string.Join("\n", lines);
 
-        var found = lines.Where(l => l.EndsWith("FOUND")).ToList();
+        // "Heuristics.Limits.Exceeded.*" and "Heuristics.Encrypted.*" are ClamAV saying it could not look at everything (too deep, too big, locked),
+        // not that it found something: they are reported as "not fully checked", never as an infection.
+        static bool Incomplete(string l) => l.Contains("Heuristics.Limits.Exceeded", StringComparison.OrdinalIgnoreCase) || l.Contains("Heuristics.Encrypted", StringComparison.OrdinalIgnoreCase);
+        var found = lines.Where(l => l.EndsWith("FOUND") && !Incomplete(l)).ToList();
+        var incomplete = lines.Where(l => l.EndsWith("FOUND") && Incomplete(l)).ToList();
         var errors = lines.Where(l => l.EndsWith("ERROR") || l.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase)).ToList();
         var summaryErrors = lines.Select(l => Regex.Match(l, @"Total errors:\s*(\d+)")).Where(m => m.Success).Select(m => int.Parse(m.Groups[1].Value)).FirstOrDefault();
         var result = new Dictionary<string, ScanResult>(StringComparer.OrdinalIgnoreCase);
@@ -281,6 +285,18 @@ public static class LocalAv
             var mine = found.Where(l => Owner(l) == f).ToList();
             var myErr = errors.Where(l => Owner(l) == f).ToList();
             if (mine.Count > 0) result[f] = new ScanResult(false, false, string.Join("; ", mine.Take(5).Select(l => l.Replace(f, "").TrimStart('\\'))) + (mine.Count > 5 ? $" (+{mine.Count - 5} more)" : ""));
+            else if (incomplete.Any(l => Owner(l) == f))
+            {
+                var l = incomplete.First(l => Owner(l) == f);
+                var sig = l[(l.LastIndexOf(": ", StringComparison.Ordinal) + 2)..].Replace(" FOUND", "");
+                var why = sig.Contains("MaxRecursion") ? "archives inside it are nested deeper than ClamAV's limit"
+                    : sig.Contains("MaxFileSize") || sig.Contains("MaxScanSize") ? "it is bigger than ClamAV's size limit"
+                    : sig.Contains("MaxScanTime") ? "ClamAV ran out of time on it"
+                    : sig.Contains("MaxFiles") ? "it holds more files than ClamAV's limit"
+                    : sig.Contains("Encrypted") ? "it is encrypted or password-protected" : "it hit a ClamAV limit";
+                var shown = l[..l.LastIndexOf(": ", StringComparison.Ordinal)].Replace(f, "").TrimStart('\\');
+                result[f] = new ScanResult(false, true, $"Not fully checked: {shown}: {why} ({sig}). ClamAV found no threat in what it could scan; this is not a virus detection.");
+            }
             else if (myErr.Count > 0) result[f] = new ScanResult(false, true, "Some files could not be scanned: " + myErr[0]);
             else result[f] = new ScanResult(true, false, "No threats found");
         }

@@ -188,3 +188,7 @@ On first launch a downloaded copy offers to install itself: for the current user
 - **Install:** no old copy of PatchSync is kept. The previous exe is renamed aside only while the new one is copied in, deleted straight away, and any leftover is removed when PatchSync starts. A locked leftover no longer makes the all-users install fail.
 - **Install errors:** a failed all-users install shows the reason in the window and saves it to `C:\ProgramData\PatchSync\install-error.log`.
 - **Missing Temp folder:** PatchSync creates the Temp folder, or falls back to `C:\ProgramData\PatchSync\Temp`, so installs, file imports and bundle upgrades work on a PC whose Temp folder does not exist.
+
+## What's new in 1.8.4
+
+- **Scan:** when ClamAV could not look at everything in a package (archives nested too deeply, too big, too many files, out of time, or locked), the row now shows **Not fully checked** in amber with the reason, instead of being reported as an infection. A real detection is still red.

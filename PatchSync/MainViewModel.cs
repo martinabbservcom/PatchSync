@@ -526,7 +526,7 @@ public sealed class MainViewModel : Observable
                     _service.RecordScan(r, res);
                     if (r.Scan == "Clean") clean++; else bad++;
                     r.IsActive = false; r.Progress = 100;
-                    r.StatusText = r.Scan == "Clean" ? "Scanned: clean" : "Scanned: PROBLEM (see the log)";
+                    r.StatusText = r.Scan == "Clean" ? "Scanned: clean" : r.Scan == "Error" ? "Scanned: NOT FULLY CHECKED (see the log)" : "Scanned: PROBLEM (see the log)";
                 }
                 Append($"[{n} of {groups.Count}] {label}: {(res.Clean ? "clean" : res.Note)}  ({DateTime.Now - t0:h\\:mm\\:ss})");
             }
