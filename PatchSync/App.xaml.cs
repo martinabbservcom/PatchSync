@@ -6,6 +6,18 @@ namespace PatchSync;
 public partial class App : Application
 {
     /// <summary>Shows the install prompt. Returns true when the app was installed and this copy should close.</summary>
+    /// <summary>What the elevated installer wrote about why it failed.</summary>
+    static string InstallError()
+    {
+        try
+        {
+            var t = File.ReadAllText(Installer.InstallLogPath).Trim();
+            var first = t.Split('\n')[0].Trim();
+            return (first.Length > 500 ? first[..500] : first) + "\n\nFull details: " + Installer.InstallLogPath;
+        }
+        catch { return "No details were recorded. Check that PatchSync and its ClamAV scan are closed, then try again."; }
+    }
+
     bool OfferInstall()
     {
         var dlg = new InstallWindow();
@@ -17,9 +29,10 @@ public partial class App : Application
             if (dlg.Choice == InstallChoice.CurrentUser) installed = Installer.InstallForUser(dlg.AirGapped);
             else if (dlg.Choice == InstallChoice.AllUsers)
             {
+                try { File.Delete(Installer.InstallLogPath); } catch { }
                 var code = Installer.RunElevated(dlg.AirGapped ? "--install-machine --airgap" : "--install-machine");
                 if (code == 0) installed = Path.Combine(AppPaths.MachineInstallDir, "PatchSync.exe");
-                else MessageBox.Show(code is null ? "The install was cancelled, so PatchSync will run from here." : "The all-users install failed, so PatchSync will run from here. Details: %TEMP%\\PatchSync-install.log", "Install PatchSync");
+                else MessageBox.Show(code is null ? "The install was cancelled, so PatchSync will run from here." : "The all-users install failed, so PatchSync will run from here.\n\n" + InstallError(), "Install PatchSync");
             }
             if (installed is null) return false;
             Process.Start(new ProcessStartInfo(installed) { UseShellExecute = true });

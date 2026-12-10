@@ -333,7 +333,7 @@ public sealed class MainViewModel : Observable
 
         if (r.HasConfig)   // the package list that describes what the bundle holds
         {
-            var tmp = Path.Combine(Path.GetTempPath(), "patchsync-bundle-config.json");
+            var tmp = Path.Combine(AppPaths.TempDir, "patchsync-bundle-config.json");
             await BundleService.ExtractAsync(dlg.FileName, "config.json", tmp);
             var parsed = AppConfig.Parse(File.ReadAllText(tmp)); File.Delete(tmp);
             if (parsed is not null) { _config.Targets = parsed.Targets; _config.Save(ConfigPath); }
@@ -350,7 +350,7 @@ public sealed class MainViewModel : Observable
         if (Version.TryParse(r.Info.PatchSyncVersion, out var theirs) && theirs > Updater.Current && r.HasExe
             && MessageBox.Show($"The bundle carries PatchSync {theirs}; this PC runs {Updater.Current}.\n\nInstall the newer version and restart?", "PatchSync", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
         {
-            var exe = Path.Combine(Path.GetTempPath(), "PatchSync-bundle", "PatchSync.exe");
+            var exe = Path.Combine(AppPaths.TempDir, "PatchSync-bundle", "PatchSync.exe");
             await BundleService.ExtractAsync(dlg.FileName, "PatchSync.exe", exe);
             var code = AppPaths.Kind == InstallKind.Machine ? Installer.RunElevatedExe(exe, "--install-machine --airgap") : null;
             if (code == 0) { Process.Start(new ProcessStartInfo(Path.Combine(AppPaths.MachineInstallDir, "PatchSync.exe")) { UseShellExecute = true }); Application.Current.Shutdown(); }

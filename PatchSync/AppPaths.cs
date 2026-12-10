@@ -40,6 +40,15 @@ public static class AppPaths
     public static bool AirGapped { get; } = File.Exists(Path.Combine(AppContext.BaseDirectory, "airgap.txt"))
         || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PatchSync", "airgap.txt"));
 
+    /// <summary>A folder for scratch files that always exists: the user's Temp folder, or if that is missing and cannot be created, a Temp folder under the shared data folder.</summary>
+    public static string TempDir
+    {
+        get
+        {
+            try { var t = Path.GetTempPath(); Directory.CreateDirectory(t); return t; }
+            catch { var f = Path.Combine(MachineDataDir, "Temp"); try { Directory.CreateDirectory(f); } catch { } return f; }
+        }
+    }
     public static string DataDir => Kind == InstallKind.Machine ? MachineDataDir : ExeDir;
 
     public static string DataPath(string file)

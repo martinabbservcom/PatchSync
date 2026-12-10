@@ -182,3 +182,9 @@ On first launch a downloaded copy offers to install itself: for the current user
 - **Scan** on the air-gapped PC now checks one package at a time, so each row shows its result as soon as it is done instead of waiting for the whole repository. Rows show a queue, elapsed time while ClamAV loads, and file and byte progress; the log has a line per package. A second scan cannot be started while one is running.
 - File imports show how long PatchSync has been waiting for ClamAV.
 - Help: password-protected zips.
+
+## What's new in 1.8.3
+
+- **Install:** no old copy of PatchSync is kept. The previous exe is renamed aside only while the new one is copied in, deleted straight away, and any leftover is removed when PatchSync starts. A locked leftover no longer makes the all-users install fail.
+- **Install errors:** a failed all-users install shows the reason in the window and saves it to `C:\ProgramData\PatchSync\install-error.log`.
+- **Missing Temp folder:** PatchSync creates the Temp folder, or falls back to `C:\ProgramData\PatchSync\Temp`, so installs, file imports and bundle upgrades work on a PC whose Temp folder does not exist.

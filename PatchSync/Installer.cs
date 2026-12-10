@@ -27,13 +27,16 @@ public static class Installer
     public static string InstallForUser(bool airGap = false) =>
         CopyPayload(AppPaths.UserInstallDir, AppPaths.UserInstallDir, machine: false, airGap);
 
+    public static string InstallLogPath => Path.Combine(AppPaths.MachineDataDir, "install-error.log");
+
     /// <summary>Runs in an elevated copy of the app (--install-machine). Returns 0 on success.</summary>
     public static int InstallForAllUsers(bool airGap = false)
     {
         try { CopyPayload(AppPaths.MachineInstallDir, AppPaths.MachineDataDir, machine: true, airGap); return 0; }
         catch (Exception ex)
         {
-            try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "PatchSync-install.log"), ex.ToString()); } catch { }
+            // written where it can always be found, and shown to the user by the window that started this elevated copy
+            try { Directory.CreateDirectory(AppPaths.MachineDataDir); File.WriteAllText(InstallLogPath, ex.ToString()); } catch { }
             return 1;
         }
     }
@@ -53,6 +56,12 @@ public static class Installer
         catch (System.ComponentModel.Win32Exception) { return null; }   // user said No at the UAC prompt
     }
 
+    /// <summary>Deletes renamed old copies (PatchSync.exe.old and similar) that are no longer in use; ones still running are left for next time.</summary>
+    public static void RemoveOldCopies(string dir)
+    {
+        try { foreach (var f in Directory.GetFiles(dir, "PatchSync.exe*.old")) { try { File.Delete(f); } catch { } } } catch { }
+    }
+
     static string CopyPayload(string installDir, string dataDir, bool machine, bool airGap)
     {
         var source = AppPaths.ExePath;
@@ -62,13 +71,13 @@ public static class Installer
 
         if (!string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
         {
-            if (File.Exists(target))   // an older copy may be running: Windows lets us rename it out of the way
-            {
-                var old = target + ".old";
-                if (File.Exists(old)) File.Delete(old);
-                File.Move(target, old);
-            }
+            // an older copy may be running: Windows will not let us overwrite it, but does let us rename it out of the way.
+            // The renamed copy is only there for the moment: it is deleted as soon as it is free (now, or when PatchSync next starts).
+            RemoveOldCopies(installDir);
+            string? aside = null;
+            if (File.Exists(target)) { aside = target + "." + Guid.NewGuid().ToString("N")[..6] + ".old"; File.Move(target, aside); }
             File.Copy(source, target, true);
+            if (aside is not null) { try { File.Delete(aside); } catch { /* still running: removed at the next start */ } }
         }
 
         // Bring the user's existing settings along, without overwriting settings already in the install.

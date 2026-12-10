@@ -17,7 +17,7 @@ public static class ImportService
 
     public static async Task<ImportJob> RunAsync(IReadOnlyList<string> inputs, string who, string purpose, Action<string> log, Action<string>? live, CancellationToken ct)
     {
-        var staging = Path.Combine(Path.GetTempPath(), "PatchSync-import-" + Guid.NewGuid().ToString("N")[..8]);
+        var staging = Path.Combine(AppPaths.TempDir, "PatchSync-import-" + Guid.NewGuid().ToString("N")[..8]);
         var leaves = new List<Leaf>();
         var containers = new List<(string Display, List<Leaf> Children)>();   // compressed folders and the files taken out of them
         try

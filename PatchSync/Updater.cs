@@ -104,5 +104,6 @@ public static class Updater
     public static void CleanupOld()
     {
         try { var p = Environment.ProcessPath + ".old"; if (File.Exists(p)) File.Delete(p); } catch { /* still locked: next start */ }
+        try { if (Path.GetDirectoryName(Environment.ProcessPath) is { } d) Installer.RemoveOldCopies(d); } catch { }
     }
 }
