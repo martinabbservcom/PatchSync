@@ -225,3 +225,8 @@ On first launch a downloaded copy offers to install itself: for the current user
 ## What's new in 1.8.11
 
 - **Opening a newer copy upgrades the installed one.** Run PatchSync.exe from a bundle or download on a PC that already has PatchSync installed (all users or current user) and it upgrades that install without asking, then opens it. A copy that is older than the installed one never downgrades it.
+
+## What's new in 1.8.12
+
+- **Automatic Microsoft Defender retry.** When ClamAV cannot fully check a package (too many files, nested archives, out of time, password-protected), the log says it failed with ClamAV and is retrying with Microsoft Defender. Clean is green, a detection is red, and amber only if Defender cannot check it either.
+- **The list follows the scan** to the package being scanned, and a pop-up says when it is done: successful, finished with errors, or virus found.

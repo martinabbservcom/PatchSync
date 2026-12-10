@@ -684,6 +684,7 @@ public sealed class MainViewModel : Observable
                 var rows = g.ToList(); var folder = g.Key; n++;
                 var label = string.Join(", ", rows.Select(r => r.Name));
                 foreach (var r in rows) { r.IsActive = true; r.StatusText = "Loading ClamAV ..."; }
+                RowActivated?.Invoke(rows[0]);   // keep the list scrolled to the package being scanned
                 var t0 = DateTime.Now; var gotFile = false; var lastLog = DateTime.Now;
                 using var tick = new CancellationTokenSource();
                 var ticker = Task.Run(async () =>
@@ -710,6 +711,22 @@ public sealed class MainViewModel : Observable
                     Append($"[{n} of {groups.Count}] {label} ...");
                     try { res = (await LocalAv.ScanAsync(new[] { folder }, Append, Report, ct)).TryGetValue(folder, out var x) ? x : new LocalAv.ScanResult(false, true, "ClamAV gave no result for this folder"); }
                     finally { gotFile = true; tick.Cancel(); await ticker; }
+                
+                    // ClamAV could not fully check it (limits, password-protected, etc.): say so, then let Microsoft Defender have a go.
+                    if (res.Error && !res.Clean && LocalDefender.MpCmdRun() is not null)
+                    {
+                        Append($"[{n} of {groups.Count}] {label}: failed with ClamAV: {res.Note}");
+                        Append($"[{n} of {groups.Count}] {label}: retrying with Microsoft Defender ...");
+                        foreach (var r in rows) { r.Progress = 0; r.StatusText = "ClamAV could not fully check it: retrying with Microsoft Defender (this can take a while) ..."; }
+                        var fs = await LocalDefender.ScanFileAsync(folder, ct, "Scanned by Microsoft Defender (the whole folder)");
+                        var clamNote = res.Note;
+                        res = fs.Status switch
+                        {
+                            "Clean" => new LocalAv.ScanResult(true, false, "ClamAV could not fully check it, so the whole folder was scanned by Microsoft Defender: no threats found.", null),
+                            "Infected" => new LocalAv.ScanResult(false, false, "Microsoft Defender (after ClamAV could not fully check it): " + fs.Note, null),
+                            _ => new LocalAv.ScanResult(false, true, clamNote + " Retrying with Microsoft Defender also failed: " + fs.Note, null),
+                        };
+                    }
                 }
                 foreach (var r in rows)
                 {
@@ -735,7 +752,7 @@ public sealed class MainViewModel : Observable
         Append(bad == 0 ? $"Scan finished in {DateTime.Now - started:h\\:mm\\:ss}: all {clean} packages are clean." : $"Scan finished in {DateTime.Now - started:h\\:mm\\:ss}: {bad} package(s) with a problem, {clean} clean. Do not use the red ones.");
 
         if (by is not null) RecordBundleScan(list, by.Value, null);
-        if (only is not null) return;   // a single package was scanned again: leave the installed ClamAV alone
+        if (only is not null) { ShowScanDone(list); return; }   // a single package was scanned again: leave the installed ClamAV alone
 
         // The new ClamAV and databases came in with this repository and have just been scanned: now bring the installed ones up to date.
         if (LocalAv.RepoIsNewer(RepositoryPath))
@@ -748,6 +765,23 @@ public sealed class MainViewModel : Observable
         }
         RefreshAvStatus();
         if (LocalDefender.RepoIsNewer(RepositoryPath)) Append("The repository holds newer Defender definitions: use Install Defender update.");
+        ShowScanDone(list);
+    }
+
+    /// <summary>Pop-up when a scan has finished: successful, finished with errors (not fully checked), or a virus found.</summary>
+    void ShowScanDone(List<PatchRow> list)
+    {
+        var infected = list.Where(r => r.Scan == "Infected").Select(r => r.Name).ToList();
+        var errors = list.Where(r => r.Scan == "Error").Select(r => r.Name).ToList();
+        var clean = list.Count(r => r.Scan == "Clean");
+        string Names(List<string> l) => string.Join("\n", l.Take(10).Select(x => "   " + x)) + (l.Count > 10 ? $"\n   ... and {l.Count - 10} more" : "");
+        if (infected.Count > 0)
+            MessageBox.Show($"VIRUS FOUND in {infected.Count} package(s):\n{Names(infected)}\n\nDo not use these. The details are in the log and the Scanned light is red."
+                + (errors.Count > 0 ? $"\n\n{errors.Count} more could not be fully checked:\n{Names(errors)}" : ""), "Scan finished: virus found", MessageBoxButton.OK, MessageBoxImage.Error);
+        else if (errors.Count > 0)
+            MessageBox.Show($"The scan finished with errors. {errors.Count} package(s) could not be fully checked (amber):\n{Names(errors)}\n\nNo virus was found in what could be scanned. {clean} package(s) are clean. See the log for the reasons.", "Scan finished with errors", MessageBoxButton.OK, MessageBoxImage.Warning);
+        else
+            MessageBox.Show($"The scan was successful. All {clean} package(s) are clean.", "Scan finished", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     // ---- File imports: files brought in on a USB stick, scanned, and recorded permanently ----

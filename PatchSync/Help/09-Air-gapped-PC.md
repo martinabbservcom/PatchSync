@@ -46,7 +46,9 @@ A file that could not be checked (a password-protected or damaged zip, an encryp
 
 **Scan one package again.** Right-click a package and choose **Scan again with ClamAV** or **Scan with Microsoft Defender**. A pass turns its Scanned light green and is written to the scan log.
 
-**Not fully checked (amber).** ClamAV sometimes cannot look at everything in a file: archives nested deeper than its limit, a locked file, too many files, or running out of time. That is not a virus detection. The row is amber with the reason, ClamAV found nothing in what it could scan, and it is for you to decide whether to use the package. A real detection is red.
+**While a scan runs** the package list follows the package being scanned, and when it finishes a pop-up says whether it was successful, finished with errors (packages that could not be fully checked), or found a virus.
+
+**Not fully checked (amber).** ClamAV sometimes cannot look at everything in a file: archives nested deeper than its limit, a locked file, too many files, or running out of time. That is not a virus detection. The row is amber with the reason, ClamAV found nothing in what it could scan, and it is for you to decide whether to use the package. A real detection is red. When ClamAV cannot fully check a package, the log says it failed with ClamAV and that it is retrying with **Microsoft Defender**, which then scans the whole package folder. If Defender finds nothing the row goes green, if Defender finds something it goes red, and only if Defender cannot check it either does it stay amber. This needs Defender to be present on the PC; without it the row stays amber as before.
 
 The import log cannot be edited or deleted from PatchSync. It is kept in the `ImportLog` folder in PatchSync's data folder, which an upgrade never touches. Do not delete that folder or its `log.key` file: the records cannot be read without the key.
 
