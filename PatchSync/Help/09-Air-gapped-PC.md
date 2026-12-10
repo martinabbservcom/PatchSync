@@ -38,6 +38,8 @@ For files that are not part of the repository (things people bring in on a USB s
 
 A file that could not be checked (a password-protected or damaged zip, an encrypted file, a file too large for ClamAV, a file that could not be read) is marked with a warning and the reason, and the row is amber. Anything ClamAV flags is red.
 
+**Password-protected zips.** PatchSync cannot open a zip that needs a password, and ClamAV cannot look inside one either. Every locked file in it is listed as Not checked with the note "Password-protected", the import result is Warning, and the row is amber. It is never shown as Clean, because nothing was checked. To have its contents scanned, ask the sender for an unlocked copy (or unlock it on a PC you trust) and import that instead.
+
 The import log cannot be edited or deleted from PatchSync. It is kept in the `ImportLog` folder in PatchSync's data folder, which an upgrade never touches. Do not delete that folder or its `log.key` file: the records cannot be read without the key.
 
 - **One log per month.** The list shows the current month and starts empty each new month. The **Month** box opens any earlier month's log (view only). A new import always goes into the current month and carries on from the last record, including across the month change.

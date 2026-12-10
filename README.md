@@ -176,3 +176,9 @@ On first launch a downloaded copy offers to install itself: for the current user
 ## What's new in 1.8.1
 
 - **File imports:** a password-protected file inside a .zip that was stored without compression could be unpacked as scrambled data and shown as Clean. PatchSync now reads each file's encrypted flag first, so every password-protected file is reported as Not checked with a warning, and the import result is Warning.
+
+## What's new in 1.8.2
+
+- **Scan** on the air-gapped PC now checks one package at a time, so each row shows its result as soon as it is done instead of waiting for the whole repository. Rows show a queue, elapsed time while ClamAV loads, and file and byte progress; the log has a line per package. A second scan cannot be started while one is running.
+- File imports show how long PatchSync has been waiting for ClamAV.
+- Help: password-protected zips.

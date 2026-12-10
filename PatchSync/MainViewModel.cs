@@ -468,48 +468,74 @@ public sealed class MainViewModel : Observable
         return false;
     }
 
+    bool _scanning;
+
     async Task ScanAll(CancellationToken ct)
     {
+        if (_scanning) { Append("A scan is already running."); return; }
         if (!await DatabasesFreshEnough()) return;
+        _scanning = true;
+        try { await ScanRows(ct); }
+        finally { _scanning = false; }
+    }
+
+    async Task ScanRows(CancellationToken ct)
+    {
         Append($"Scanning with {LocalAv.Describe()} ...");
         var list = Rows.Where(r => !r.IsClam && _service.ScanFolder(r) is not null).ToList();
-        var folders = new List<string>(); int clean = 0, bad = 0;
-        foreach (var r in list)
+        var groups = list.GroupBy(r => _service.ScanFolder(r)!, StringComparer.OrdinalIgnoreCase).ToList();
+        int clean = 0, bad = 0, n = 0; var started = DateTime.Now;
+        foreach (var r in list) { r.Progress = 0; r.StatusText = "Waiting in the queue ..."; }
+        Append($"Scanning {groups.Count} packages one at a time, so each row shows its result as soon as it is done. ClamAV loads its virus databases for each one (about a minute), then every file is checked; big packages take a long time.");
+        try
         {
-            var folder = _service.ScanFolder(r)!;
-            if (Directory.Exists(folder)) { if (!folders.Contains(folder, StringComparer.OrdinalIgnoreCase)) folders.Add(folder); }
-            r.StatusText = "Scanning ..."; r.IsActive = true;
-        }
-        Append($"One scan over {folders.Count} folders. Loading the virus databases takes a minute or two first, then progress is shown here and on each row.");
-        foreach (var r in list) { r.Progress = 0; r.StatusText = "Waiting for ClamAV to load ..."; }
-        var started = DateTime.Now; var lastLog = DateTime.MinValue; var lastPct = -1;
-        void Report(LocalAv.ScanProgress sp)
-        {
-            foreach (var r in list.Where(r => string.Equals(_service.ScanFolder(r), sp.Folder, StringComparison.OrdinalIgnoreCase)))
+            foreach (var g in groups)
             {
-                r.Progress = sp.FolderTotal == 0 ? 100 : sp.FolderDone * 100.0 / sp.FolderTotal;
-                r.StatusText = sp.FolderDone >= sp.FolderTotal ? "Scanned, finishing ..." : $"Scanning: file {sp.FolderDone} of {sp.FolderTotal}";
-            }
-            var pct = sp.BytesTotal == 0 ? 100 : (int)(sp.BytesDone * 100 / sp.BytesTotal);
-            if (pct != lastPct && (pct - lastPct >= 10 || DateTime.Now - lastLog > TimeSpan.FromSeconds(60) || pct == 100))
-            {
-                lastPct = pct; lastLog = DateTime.Now;
-                var el = DateTime.Now - started;
-                Append($"Scan {pct}%  -  {sp.Done} of {sp.Total} files, {DirectClient.FormatSize(sp.BytesDone)} of {DirectClient.FormatSize(sp.BytesTotal)}  ({el:h\\:mm\\:ss} elapsed; now at {sp.Current})");
+                ct.ThrowIfCancellationRequested();
+                var rows = g.ToList(); var folder = g.Key; n++;
+                var label = string.Join(", ", rows.Select(r => r.Name));
+                foreach (var r in rows) { r.IsActive = true; r.StatusText = "Loading ClamAV ..."; }
+                var t0 = DateTime.Now; var gotFile = false; var lastLog = DateTime.Now;
+                using var tick = new CancellationTokenSource();
+                var ticker = Task.Run(async () =>
+                {
+                    try { while (!gotFile) { await Task.Delay(2000, tick.Token); if (!gotFile) { var w = DateTime.Now - t0; foreach (var r in rows) r.StatusText = $"Loading ClamAV and scanning: {(int)w.TotalMinutes} min {w.Seconds} s ..."; } } }
+                    catch (OperationCanceledException) { }
+                });
+                void Report(LocalAv.ScanProgress sp)
+                {
+                    gotFile = true;
+                    foreach (var r in rows)
+                    {
+                        r.Progress = sp.FolderTotal == 0 ? 100 : sp.FolderDone * 100.0 / sp.FolderTotal;
+                        r.StatusText = $"Scanning: file {sp.FolderDone} of {sp.FolderTotal}  ({DirectClient.FormatSize(sp.BytesDone)} of {DirectClient.FormatSize(sp.BytesTotal)})";
+                    }
+                    if (DateTime.Now - lastLog > TimeSpan.FromSeconds(60))
+                    { lastLog = DateTime.Now; Append($"  {label}: {sp.BytesDone * 100 / Math.Max(1, sp.BytesTotal)}%  ({DateTime.Now - t0:h\\:mm\\:ss} so far, now at {sp.Current})"); }
+                }
+                LocalAv.ScanResult res;
+                if (!Directory.Exists(folder)) res = new LocalAv.ScanResult(false, true, "The files are missing from the repository");
+                else
+                {
+                    Append($"[{n} of {groups.Count}] {label} ...");
+                    try { res = (await LocalAv.ScanAsync(new[] { folder }, Append, Report, ct)).TryGetValue(folder, out var x) ? x : new LocalAv.ScanResult(false, true, "ClamAV gave no result for this folder"); }
+                    finally { gotFile = true; tick.Cancel(); await ticker; }
+                }
+                foreach (var r in rows)
+                {
+                    _service.RecordScan(r, res);
+                    if (r.Scan == "Clean") clean++; else bad++;
+                    r.IsActive = false; r.Progress = 100;
+                    r.StatusText = r.Scan == "Clean" ? "Scanned: clean" : "Scanned: PROBLEM (see the log)";
+                }
+                Append($"[{n} of {groups.Count}] {label}: {(res.Clean ? "clean" : res.Note)}  ({DateTime.Now - t0:h\\:mm\\:ss})");
             }
         }
-        Dictionary<string, LocalAv.ScanResult> results;
-        try { results = folders.Count == 0 ? new() : await LocalAv.ScanAsync(folders, Append, Report, ct); }
-        finally { foreach (var r in list) r.IsActive = false; }
-        foreach (var r in list)
+        finally
         {
-            var folder = _service.ScanFolder(r)!;
-            var res = results.TryGetValue(folder, out var x) ? x : new LocalAv.ScanResult(false, true, "The files are missing from the repository");
-            _service.RecordScan(r, res);
-            if (r.Scan == "Clean") clean++; else bad++;
-            r.StatusText = r.Scan == "Clean" ? "Scanned: clean" : "Scanned: PROBLEM (see the log)";
+            foreach (var r in list.Where(r => r.IsActive || r.StatusText.StartsWith("Waiting in the queue"))) { r.IsActive = false; r.StatusText = "Not scanned (stopped)"; }
         }
-        Append(bad == 0 ? $"Scan finished: all {clean} packages are clean." : $"Scan finished: {bad} package(s) with a problem, {clean} clean. Do not use the red ones.");
+        Append(bad == 0 ? $"Scan finished in {DateTime.Now - started:h\\:mm\\:ss}: all {clean} packages are clean." : $"Scan finished in {DateTime.Now - started:h\\:mm\\:ss}: {bad} package(s) with a problem, {clean} clean. Do not use the red ones.");
 
         // The new ClamAV and databases came in with this repository and have just been scanned: now bring the installed ones up to date.
         if (LocalAv.RepoIsNewer(RepositoryPath))

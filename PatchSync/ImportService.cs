@@ -46,9 +46,22 @@ public static class ImportService
             // 3. scan
             var toScan = leaves.Where(l => l.Scan && File.Exists(l.FullPath)).ToList();
             log($"Scanning {toScan.Count} file(s). Loading the virus databases takes a minute or two first.");
-            live?.Invoke("Waiting for ClamAV to load ...");
-            var results = toScan.Count == 0 ? new() : await LocalAv.ScanFilesAsync(toScan.Select(l => l.FullPath).ToList(),
-                (d, t, f) => live?.Invoke($"Scanning: {d} of {t} files  ({f})"), ct);
+            var clock = System.Diagnostics.Stopwatch.StartNew(); var firstResult = false;
+            string Waited() => clock.Elapsed.TotalMinutes >= 1 ? $"{(int)clock.Elapsed.TotalMinutes} min {clock.Elapsed.Seconds} s" : $"{clock.Elapsed.Seconds} s";
+            live?.Invoke("Waiting for ClamAV to load its databases and scan (0 s) ...");
+            using var tick = new CancellationTokenSource();
+            var ticker = Task.Run(async () =>
+            {
+                try { while (!firstResult) { await Task.Delay(2000, tick.Token); if (!firstResult) live?.Invoke($"Waiting for ClamAV to load its databases and scan: {Waited()}. Nothing is shown until it reports the first file; large files take longer."); } }
+                catch (OperationCanceledException) { }
+            });
+            Dictionary<string, LocalAv.FileScan> results;
+            try
+            {
+                results = toScan.Count == 0 ? new() : await LocalAv.ScanFilesAsync(toScan.Select(l => l.FullPath).ToList(),
+                    (d, t, f) => { firstResult = true; live?.Invoke($"Scanning: {d} of {t} files  ({f})  {Waited()}"); }, ct);
+            }
+            finally { firstResult = true; tick.Cancel(); await ticker; }
             foreach (var l in toScan)
             {
                 if (results.TryGetValue(l.FullPath, out var r))
