@@ -142,6 +142,9 @@
                           HeadersVisibility="Column" GridLinesVisibility="Horizontal" SelectionMode="Single">
                     <DataGrid.ContextMenu>
                         <ContextMenu>
+                            <MenuItem Header="Scan again with ClamAV" Tag="scan" Click="RescanClam_Click"/>
+                            <MenuItem Header="Scan with Microsoft Defender" Tag="scan" Click="ScanDefender_Click"/>
+                            <Separator Tag="scan"/>
                             <MenuItem Header="Open its folder" Click="OpenFolder_Click"/>
                             <MenuItem Header="Delete downloaded files from the repository..." Click="DeleteFiles_Click"/>
                         </ContextMenu>

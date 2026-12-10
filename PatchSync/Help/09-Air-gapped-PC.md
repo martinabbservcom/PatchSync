@@ -42,6 +42,10 @@ A file that could not be checked (a password-protected or damaged zip, an encryp
 
 **Files over 2 GB.** ClamAV for Windows cannot scan a file bigger than about 2 GB (a Windows cumulative update, for example). PatchSync skips it in ClamAV and has **Microsoft Defender** scan it instead, so a big update is still checked and the rest of the package is scanned by ClamAV as normal. The scan note says which files Defender checked. Defender only reports: nothing is removed or quarantined. If Defender cannot scan the file either, the row shows Not fully checked with the reason.
 
+**Scanning the bundle is recorded.** When you press **Scan**, PatchSync asks for your name and what the bundle is for, the same as for any other import. When the scan finishes, one line is added to the File imports log with the result, and its notes hold every package, the complete log of the bundle import and the complete log of the scan. A scan that is stopped or fails is recorded as well.
+
+**Scan one package again.** Right-click a package and choose **Scan again with ClamAV** or **Scan with Microsoft Defender**. A pass turns its Scanned light green and is written to the scan log.
+
 **Not fully checked (amber).** ClamAV sometimes cannot look at everything in a file: archives nested deeper than its limit, a locked file, too many files, or running out of time. That is not a virus detection. The row is amber with the reason, ClamAV found nothing in what it could scan, and it is for you to decide whether to use the package. A real detection is red.
 
 The import log cannot be edited or deleted from PatchSync. It is kept in the `ImportLog` folder in PatchSync's data folder, which an upgrade never touches. Do not delete that folder or its `log.key` file: the records cannot be read without the key.

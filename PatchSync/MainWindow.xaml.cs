@@ -59,7 +59,18 @@ public partial class MainWindow : Window
     }
 
     void Grid_ContextMenuOpening(object sender, System.Windows.Controls.ContextMenuEventArgs e)
-    { if (DataContext is not MainViewModel { SelectedRow: not null }) e.Handled = true; }
+    {
+        if (DataContext is not MainViewModel { SelectedRow: not null } vm) { e.Handled = true; return; }
+        // the scan choices only exist on the air-gapped PC, and not while something else is running
+        foreach (var item in PackageGrid.ContextMenu.Items.OfType<FrameworkElement>().Where(i => Equals(i.Tag, "scan")))
+        { item.Visibility = vm.IsAirGapped ? Visibility.Visible : Visibility.Collapsed; if (item is System.Windows.Controls.MenuItem mi) mi.IsEnabled = !vm.IsBusy; }
+    }
+
+    async void RescanClam_Click(object sender, RoutedEventArgs e)
+    { if (DataContext is MainViewModel { SelectedRow: { } r } vm) await vm.RescanRowWithClamAv(r); }
+
+    async void ScanDefender_Click(object sender, RoutedEventArgs e)
+    { if (DataContext is MainViewModel { SelectedRow: { } r } vm) await vm.ScanRowWithDefender(r); }
 
     void DeleteFiles_Click(object sender, RoutedEventArgs e)
     { if (DataContext is MainViewModel { SelectedRow: { } r } vm) vm.DeleteRepoFiles(r, fromUntick: false); }

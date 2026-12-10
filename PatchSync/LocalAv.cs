@@ -196,7 +196,7 @@ public static class LocalAv
         }
     }
 
-    public sealed record ScanResult(bool Clean, bool Error, string Note);
+    public sealed record ScanResult(bool Clean, bool Error, string Note, string? Engine = null);
 
     /// <summary>
     /// Scans several folders in one clamscan run (loading the signature databases takes a minute, so once is much quicker than per package)

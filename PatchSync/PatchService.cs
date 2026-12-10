@@ -178,7 +178,8 @@ public sealed class PatchService
         {
             e.Scan = res.Error ? "Error" : res.Clean ? "Clean" : "Infected"; e.ScanNote = res.Note;
             e.ScannedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"); e.ScannedBy = $"{Environment.UserDomainName}\\{Environment.UserName} on {Environment.MachineName}";
-            e.ScanEngine = $"ClamAV {LocalAv.InstalledVersion}, databases {LocalAv.DbDate(LocalAv.DbDir):yyyy-MM-dd}"
+            e.ScanEngine = res.Engine == "Microsoft Defender" ? $"Microsoft Defender, definitions {LocalDefender.Installed()?.Version}"
+                : $"ClamAV {LocalAv.InstalledVersion}, databases {LocalAv.DbDate(LocalAv.DbDir):yyyy-MM-dd}"
                 + (res.Note.Contains("Microsoft Defender") ? $"; Microsoft Defender {LocalDefender.Installed()?.Version}" : "");
             m.Save(dir);
             ShowScan(row, e);

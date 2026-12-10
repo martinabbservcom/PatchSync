@@ -356,7 +356,7 @@ public sealed class PatchRow : Observable
     string _scan = "", _scanText = "Not scanned yet";
     public string Scan { get => _scan; set { if (Set(ref _scan, value)) Raise(nameof(ScanBrush)); } }
     public string ScanText { get => _scanText; set => Set(ref _scanText, value); }
-    public Brush ScanBrush => Scan switch { "Clean" => Green, "Infected" or "Error" => Red, _ => Grey };
+    public Brush ScanBrush => Scan switch { "Clean" => Green, "Infected" => Red, "Error" => Amber, _ => Grey };   // Error = not fully checked: amber, not a detection
 
     public static PatchRow From(TargetConfig t) => new()
         { Name = t.Name, Enabled = t.Enabled, Query = t.Query, Include = t.Include, Exclude = t.Exclude,

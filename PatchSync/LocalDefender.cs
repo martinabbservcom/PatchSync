@@ -45,7 +45,7 @@ public static class LocalDefender
     /// Scans one file with Microsoft Defender (used for files too big for ClamAV on Windows). Detection only: nothing is removed or quarantined.
     /// Clean only when Defender says "found no threats"; anything it cannot do is NotChecked with the reason.
     /// </summary>
-    public static async Task<LocalAv.FileScan> ScanFileAsync(string path, CancellationToken ct)
+    public static async Task<LocalAv.FileScan> ScanFileAsync(string path, CancellationToken ct, string cleanNote = "Scanned by Microsoft Defender (too big for ClamAV)")
     {
         var exe = MpCmdRun();
         if (exe is null) return new LocalAv.FileScan("NotChecked", "Microsoft Defender's scanner (MpCmdRun.exe) was not found");
@@ -60,7 +60,7 @@ public static class LocalDefender
         ct.ThrowIfCancellationRequested();
         text += "\n" + await errTask;
         if (Regex.IsMatch(text, @"found no threats", RegexOptions.IgnoreCase) && p.ExitCode == 0)
-            return new LocalAv.FileScan("Clean", "Scanned by Microsoft Defender (too big for ClamAV)");
+            return new LocalAv.FileScan("Clean", cleanNote);
         var m = Regex.Match(text, @"found (\d+) threats?", RegexOptions.IgnoreCase);
         if (m.Success && m.Groups[1].Value != "0")
         {

@@ -203,8 +203,18 @@ public sealed class MainViewModel : Observable
         OpenRepoCommand = Cmd(() => { Directory.CreateDirectory(RepositoryPath); Process.Start("explorer.exe", RepositoryPath); return Task.CompletedTask; }, needsIdle: false);
     }
 
-    public void Append(string line) =>
-        Application.Current.Dispatcher.Invoke(() => LogText += $"{DateTime.Now:HH:mm:ss}  {line}{Environment.NewLine}");
+    // While a bundle import or a bundle scan runs, every log line is also kept so the whole history can go into the permanent record.
+    List<string>? _capture;
+    readonly object _captureLock = new();
+    List<string> TakeCapture() { lock (_captureLock) return _capture is null ? new List<string>() : new List<string>(_capture); }
+    static string BundleImportLogPath => AppPaths.DataPath("bundle-import-log.txt");
+
+    public void Append(string line)
+    {
+        var stamped = $"{DateTime.Now:HH:mm:ss}  {line}";
+        lock (_captureLock) _capture?.Add(stamped);
+        Application.Current.Dispatcher.Invoke(() => LogText += stamped + Environment.NewLine);
+    }
 
     CancellationTokenSource? _cts;
     /// <summary>True while a check or download is running and can be stopped.</summary>
@@ -329,14 +339,30 @@ public sealed class MainViewModel : Observable
             Filter = "Transfer bundle (*.zip)|*.zip", InitialDirectory = usb ?? "",
         };
         if (dlg.ShowDialog() != true) return;
-        var r = await BundleService.ImportAsync(dlg.FileName, RepositoryPath, Append, ct);
+        // keep this import's log lines: they go into the record when the bundle is scanned
+        lock (_captureLock) _capture = new List<string>();
+        Append($"Importing the transfer bundle {dlg.FileName} ...");
+        try
+        {
+            await ImportBundleSteps(dlg.FileName, ct);
+        }
+        finally
+        {
+            try { File.WriteAllLines(BundleImportLogPath, TakeCapture()); } catch { }
+            lock (_captureLock) _capture = null;
+        }
+    }
+
+    async Task ImportBundleSteps(string bundleFile, CancellationToken ct)
+    {
+        var r = await BundleService.ImportAsync(bundleFile, RepositoryPath, Append, ct);
         Append($"Imported {r.Files} of {r.Info.Files.Count} files. The Scanned lights are off until you scan.");
         foreach (var p in r.Problems) Append("PROBLEM: " + p);
 
         if (r.HasConfig)   // the package list that describes what the bundle holds
         {
             var tmp = Path.Combine(AppPaths.TempDir, "patchsync-bundle-config.json");
-            await BundleService.ExtractAsync(dlg.FileName, "config.json", tmp);
+            await BundleService.ExtractAsync(bundleFile, "config.json", tmp);
             var parsed = AppConfig.Parse(File.ReadAllText(tmp)); File.Delete(tmp);
             if (parsed is not null) { _config.Targets = parsed.Targets; _config.Save(ConfigPath); }
         }
@@ -353,7 +379,7 @@ public sealed class MainViewModel : Observable
             && MessageBox.Show($"The bundle carries PatchSync {theirs}; this PC runs {Updater.Current}.\n\nInstall the newer version and restart?", "PatchSync", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
         {
             var exe = Path.Combine(AppPaths.TempDir, "PatchSync-bundle", "PatchSync.exe");
-            await BundleService.ExtractAsync(dlg.FileName, "PatchSync.exe", exe);
+            await BundleService.ExtractAsync(bundleFile, "PatchSync.exe", exe);
             var code = AppPaths.Kind == InstallKind.Machine ? Installer.RunElevatedExe(exe, "--install-machine --airgap") : null;
             if (code == 0) { Process.Start(new ProcessStartInfo(Path.Combine(AppPaths.MachineInstallDir, "PatchSync.exe")) { UseShellExecute = true }); Application.Current.Shutdown(); }
             else Append("PatchSync was not upgraded (it needs to be installed for all users, and the administrator prompt accepted).");
@@ -475,16 +501,120 @@ public sealed class MainViewModel : Observable
     async Task ScanAll(CancellationToken ct)
     {
         if (_scanning) { Append("A scan is already running."); return; }
-        if (!await DatabasesFreshEnough()) return;
-        _scanning = true;
-        try { await ScanRows(ct); }
-        finally { _scanning = false; }
+        // the same questions as for any other import, so everything that comes in is recorded the same way
+        var packages = Rows.Where(r => !r.IsClam && _service.ScanFolder(r) is not null).Select(r => r.Name).ToList();
+        var ask = new ImportDetailsWindow(
+            new[] { "Repository: " + RepositoryPath, $"{packages.Count} package(s): {string.Join(", ", packages)}" },
+            "Scan the transfer bundle", "Everything in the repository will be scanned (each package, one at a time):", "What is this bundle for?", "Scan the bundle",
+            $"Transfer bundle {Month}") { Owner = Application.Current.MainWindow };
+        if (ask.ShowDialog() != true) return;
+        lock (_captureLock) _capture = new List<string>();
+        try
+        {
+            Append($"Bundle scan started by {ask.ImportedBy}: {ask.Purpose}");
+            if (!await DatabasesFreshEnough()) return;
+            _scanning = true;
+            await ScanRows(null, ct, (ask.ImportedBy, ask.Purpose));
+        }
+        finally { _scanning = false; lock (_captureLock) _capture = null; }
     }
 
-    async Task ScanRows(CancellationToken ct)
+    /// <summary>The complete log of this bundle's import (if it was imported in the last session) and of the scan, for the record's notes.</summary>
+    string FullHistory()
+    {
+        var sb = new System.Text.StringBuilder();
+        try
+        {
+            if (File.Exists(BundleImportLogPath))
+            {
+                var imp = File.ReadAllLines(BundleImportLogPath);
+                if (imp.Length > 0) { sb.AppendLine().AppendLine().AppendLine("----- Log of the bundle import -----"); foreach (var l in imp) sb.AppendLine(l); }
+            }
+        }
+        catch { }
+        var scan = TakeCapture();
+        if (scan.Count > 0) { sb.AppendLine().AppendLine().AppendLine("----- Log of the bundle scan -----"); foreach (var l in scan) sb.AppendLine(l); }
+        return sb.ToString().TrimEnd();
+    }
+
+    /// <summary>Writes the result of a whole-repository scan into the permanent import log as one line, like any other import.</summary>
+    void RecordBundleScan(IReadOnlyList<PatchRow> scanned, (string Who, string Purpose) by, string? stoppedNote)
+    {
+        var files = new List<ImportFile>(); var sb = new System.Text.StringBuilder();
+        int clean = 0, warn = 0, bad = 0;
+        foreach (var r in scanned)
+        {
+            var e = _service.FindEntry(r)?.Entry;
+            var notRun = r.StatusText == "Not scanned (stopped)";   // not reached in this run, so any result on it is an old one
+            var status = notRun ? "NotChecked" : r.Scan switch { "Clean" => "Clean", "Infected" => "Infected", _ => "NotChecked" };
+            var note = notRun ? "Not scanned: the scan was stopped before this package" : e is not null && e.Scan.Length > 0 ? e.ScanNote : "Not scanned";
+            if (status == "Clean") clean++; else if (status == "Infected") bad++; else warn++;
+            sb.AppendLine($"{(status == "Clean" ? "OK       " : status == "Infected" ? "INFECTED " : "WARNING  ")}{r.Name}: {(status == "Clean" ? (note.Length > 0 ? note : "clean") : note)}");
+            foreach (var f in e?.Files ?? new List<ManifestFile>())
+                files.Add(new ImportFile { Path = r.Name + " > " + f.File, Size = f.Bytes, SHA256 = f.SHA256, Status = status, Note = status == "Clean" ? "" : note });
+        }
+        var usedDefender = scanned.Any(r => _service.FindEntry(r)?.Entry.ScanEngine.Contains("Defender") == true) || scanned.Any(r => r.ScanText.Contains("Microsoft Defender"));
+        var summary = $"{scanned.Count} package(s), {files.Count} file(s): {clean} clean" + (warn > 0 ? $", {warn} NOT FULLY CHECKED" : "") + (bad > 0 ? $", {bad} INFECTED" : "");
+        if (stoppedNote is not null) summary = stoppedNote + ": " + summary;
+        var job = new ImportJob
+        {
+            When = DateTime.Now.ToString("yyyy-MM-dd HH:mm"), ImportedBy = by.Who, Purpose = by.Purpose, Sources = new List<string> { "Transfer bundle: " + RepositoryPath },
+            WindowsUser = $"{Environment.UserDomainName}\\{Environment.UserName} on {Environment.MachineName}",
+            Files = files, Result = bad > 0 ? "Problem" : (warn > 0 || stoppedNote is not null) ? (stoppedNote is not null ? "Error" : "Warning") : "Clean",
+            Summary = summary, Notes = sb.ToString().TrimEnd() + FullHistory(),
+            Engine = $"ClamAV {LocalAv.InstalledVersion}, databases {LocalAv.DbDate(LocalAv.DbDir):yyyy-MM-dd HH:mm}" + (usedDefender ? $"; Microsoft Defender definitions {LocalDefender.Installed()?.Version}" : ""),
+        };
+        try
+        {
+            ImportLog.Append(job);
+            SelectedImportMonth = ImportLog.CurrentMonth; LoadImportLog();
+            try { if (File.Exists(BundleImportLogPath)) File.Move(BundleImportLogPath, BundleImportLogPath + ".recorded", true); } catch { }   // now part of the permanent record
+            Append($"Bundle scan recorded in the File imports log as entry {job.Seq}: {job.Result.ToUpperInvariant()} - {job.Summary}");
+        }
+        catch (Exception ex) { Append("The bundle scan could not be recorded in the import log: " + ex.Message); MessageBox.Show(ex.Message, "Import log", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    /// <summary>Right-click, "Scan again with ClamAV": scans just this one package.</summary>
+    public Task RescanRowWithClamAv(PatchRow r) => Run(async ct =>
+    {
+        if (_scanning) { Append("A scan is already running."); return; }
+        if (_service.ScanFolder(r) is null) { Append($"{r.Name}: there are no files in the repository to scan."); return; }
+        if (!await DatabasesFreshEnough()) return;
+        _scanning = true;
+        try { await ScanRows(new[] { r }, ct, null); }
+        finally { _scanning = false; }
+    });
+
+    /// <summary>Right-click, "Scan with Microsoft Defender": Defender scans the whole package folder (detection only; nothing is removed).</summary>
+    public Task ScanRowWithDefender(PatchRow r) => Run(async ct =>
+    {
+        if (_scanning) { Append("A scan is already running."); return; }
+        var folder = _service.ScanFolder(r);
+        if (folder is null) { Append($"{r.Name}: there are no files in the repository to scan."); return; }
+        _scanning = true; r.IsActive = true; r.Progress = 0; r.StatusText = "Scanning with Microsoft Defender ...";
+        var t0 = DateTime.Now;
+        try
+        {
+            Append($"[{r.Name}] scanning the whole folder with Microsoft Defender ...");
+            var fs = await LocalDefender.ScanFileAsync(folder, ct, "Scanned by Microsoft Defender (the whole folder)");
+            var res = fs.Status switch
+            {
+                "Clean" => new LocalAv.ScanResult(true, false, fs.Note, "Microsoft Defender"),
+                "Infected" => new LocalAv.ScanResult(false, false, fs.Note, "Microsoft Defender"),
+                _ => new LocalAv.ScanResult(false, true, "Microsoft Defender could not scan it: " + fs.Note, "Microsoft Defender"),
+            };
+            _service.RecordScan(r, res);
+            r.Progress = 100;
+            r.StatusText = r.Scan == "Clean" ? "Scanned: clean (Defender)" : r.Scan == "Error" ? "Scanned: NOT FULLY CHECKED (see the log)" : "Scanned: PROBLEM (see the log)";
+            Append($"[{r.Name}] Microsoft Defender: {(res.Clean ? "clean" : res.Note)}  ({DateTime.Now - t0:h\\:mm\\:ss})");
+        }
+        finally { r.IsActive = false; _scanning = false; }
+    });
+
+    async Task ScanRows(IReadOnlyList<PatchRow>? only, CancellationToken ct, (string Who, string Purpose)? by)
     {
         Append($"Scanning with {LocalAv.Describe()} ...");
-        var list = Rows.Where(r => !r.IsClam && _service.ScanFolder(r) is not null).ToList();
+        var list = (only ?? (IEnumerable<PatchRow>)Rows).Where(r => !r.IsClam && _service.ScanFolder(r) is not null).ToList();
         var groups = list.GroupBy(r => _service.ScanFolder(r)!, StringComparer.OrdinalIgnoreCase).ToList();
         int clean = 0, bad = 0, n = 0; var started = DateTime.Now;
         foreach (var r in list) { r.Progress = 0; r.StatusText = "Waiting in the queue ..."; }
@@ -534,11 +664,21 @@ public sealed class MainViewModel : Observable
                 Append($"[{n} of {groups.Count}] {label}: {(res.Clean ? "clean" : res.Note)}  ({DateTime.Now - t0:h\\:mm\\:ss})");
             }
         }
+        catch (Exception ex) when (by is not null)
+        {
+            // a bundle scan that is stopped or fails is still on the record
+            foreach (var r in list.Where(r => r.IsActive || r.StatusText.StartsWith("Waiting in the queue"))) { r.IsActive = false; r.StatusText = "Not scanned (stopped)"; }
+            RecordBundleScan(list, by.Value, ex is OperationCanceledException ? "Stopped before the scan finished" : "The scan failed (" + ex.Message + ")");
+            throw;
+        }
         finally
         {
             foreach (var r in list.Where(r => r.IsActive || r.StatusText.StartsWith("Waiting in the queue"))) { r.IsActive = false; r.StatusText = "Not scanned (stopped)"; }
         }
         Append(bad == 0 ? $"Scan finished in {DateTime.Now - started:h\\:mm\\:ss}: all {clean} packages are clean." : $"Scan finished in {DateTime.Now - started:h\\:mm\\:ss}: {bad} package(s) with a problem, {clean} clean. Do not use the red ones.");
+
+        if (by is not null) RecordBundleScan(list, by.Value, null);
+        if (only is not null) return;   // a single package was scanned again: leave the installed ClamAV alone
 
         // The new ClamAV and databases came in with this repository and have just been scanned: now bring the installed ones up to date.
         if (LocalAv.RepoIsNewer(RepositoryPath))

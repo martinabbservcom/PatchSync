@@ -206,3 +206,9 @@ On first launch a downloaded copy offers to install itself: for the current user
 - **Fix:** cancelling or timing out the permission (UAC) prompt when updating an all-users install no longer closes PatchSync; it stays open and says the update was cancelled.
 - An unexpected error now shows a message and is written to `PatchSync-error.log` in the data folder, instead of the program closing without a word.
 - The in-app update no longer fails if a leftover old copy of PatchSync is still locked.
+
+## What's new in 1.8.8
+
+- **Bundle scan is recorded like any other import.** Pressing Scan on the air-gapped PC asks for your name and what the bundle is for, and when the scan finishes one line goes into the permanent File imports log. Its notes hold every package's result plus the complete log of the bundle import and of the scan, so the whole history is kept. A scan that is stopped or fails is recorded too.
+- **Right-click a package** (air-gapped PC): *Scan again with ClamAV* or *Scan with Microsoft Defender*. A pass turns the Scanned light green and is written to the scan log.
+- **Not fully checked is amber** (red is now only for a detection).
