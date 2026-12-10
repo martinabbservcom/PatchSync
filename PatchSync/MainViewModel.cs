@@ -207,7 +207,6 @@ public sealed class MainViewModel : Observable
     List<string>? _capture;
     readonly object _captureLock = new();
     List<string> TakeCapture() { lock (_captureLock) return _capture is null ? new List<string>() : new List<string>(_capture); }
-    static string BundleImportLogPath => AppPaths.DataPath("bundle-import-log.txt");
 
     public void Append(string line)
     {
@@ -339,21 +338,36 @@ public sealed class MainViewModel : Observable
             Filter = "Transfer bundle (*.zip)|*.zip", InitialDirectory = usb ?? "",
         };
         if (dlg.ShowDialog() != true) return;
-        // keep this import's log lines: they go into the record when the bundle is scanned
+        // who is bringing this in, and why: the same questions as any other import
+        var ask = new ImportDetailsWindow(
+            new[] { "Bundle: " + dlg.FileName, "Into the repository: " + RepositoryPath },
+            "Import the transfer bundle", "This bundle will be unzipped into this PC's repository (replacing older files) and every file checked against the bundle's list:",
+            "What is this bundle for?", "Import the bundle", $"Transfer bundle {Path.GetFileNameWithoutExtension(dlg.FileName)}", _lastImporter?.Who ?? "") { Owner = Application.Current.MainWindow };
+        if (ask.ShowDialog() != true) return;
+        var by = (Who: ask.ImportedBy, Purpose: ask.Purpose);
+        _lastImporter = by;
+
+        // the import itself goes on the permanent record straight away, whatever happens next
         lock (_captureLock) _capture = new List<string>();
+        Append($"Bundle import started by {by.Who}: {by.Purpose}");
         Append($"Importing the transfer bundle {dlg.FileName} ...");
-        try
-        {
-            await ImportBundleSteps(dlg.FileName, ct);
-        }
-        finally
-        {
-            try { File.WriteAllLines(BundleImportLogPath, TakeCapture()); } catch { }
-            lock (_captureLock) _capture = null;
-        }
+        BundleService.ImportResult? r = null; string? failure = null;
+        try { r = await ImportBundleCore(dlg.FileName, ct); }
+        catch (Exception ex) { failure = ex is OperationCanceledException ? "Stopped before the import finished" : "The import failed: " + ex.Message; Append(failure); }
+        RecordBundleImport(dlg.FileName, by, r, failure);
+        lock (_captureLock) _capture = null;
+        if (r is null) { if (failure!.StartsWith("Stopped")) throw new OperationCanceledException(); return; }
+
+        if (await ImportBundleAfter(r, dlg.FileName, ct)) return;   // the program is restarting
+        if (r.Problems.Count == 0
+            && MessageBox.Show("The bundle is imported. Scan it now?\n\nNothing in it should be used until it has been scanned.", "Import bundle", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            await ScanAll(ct);
     }
 
-    async Task ImportBundleSteps(string bundleFile, CancellationToken ct)
+    (string Who, string Purpose)? _lastImporter;
+    int _lastBundleEntry;
+
+    async Task<BundleService.ImportResult> ImportBundleCore(string bundleFile, CancellationToken ct)
     {
         var r = await BundleService.ImportAsync(bundleFile, RepositoryPath, Append, ct);
         Append($"Imported {r.Files} of {r.Info.Files.Count} files. The Scanned lights are off until you scan.");
@@ -368,7 +382,12 @@ public sealed class MainViewModel : Observable
         }
         ReloadRows(); RefreshAvStatus();
         if (r.Problems.Count > 0) MessageBox.Show($"{r.Problems.Count} file(s) did not import cleanly (see the log). Do not use them; make the bundle again or copy it again.", "Import bundle", MessageBoxButton.OK, MessageBoxImage.Warning);
+        return r;
+    }
 
+    /// <summary>ClamAV install offer, PatchSync upgrade and settings from the bundle. Returns true if the program is restarting.</summary>
+    async Task<bool> ImportBundleAfter(BundleService.ImportResult r, string bundleFile, CancellationToken ct)
+    {
         if (!LocalAv.Installed && LocalAv.RepoIsNewer(RepositoryPath)
             && MessageBox.Show("ClamAV is not installed on this PC yet. Install it now from the repository?\n\nThis is the one thing installed without a scan first, because there is nothing to scan with yet. Its download was hash-checked on the connected PC and again on import.", "Install ClamAV", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             await InstallAvAsync();
@@ -383,7 +402,7 @@ public sealed class MainViewModel : Observable
             var code = AppPaths.Kind == InstallKind.Machine ? Installer.RunElevatedExe(exe, "--install-machine --airgap") : null;
             if (code == 0) { Process.Start(new ProcessStartInfo(Path.Combine(AppPaths.MachineInstallDir, "PatchSync.exe")) { UseShellExecute = true }); Application.Current.Shutdown(); }
             else Append("PatchSync was not upgraded (it needs to be installed for all users, and the administrator prompt accepted).");
-            return;
+            return code == 0;
         }
 
         if (r.SettingsUpdated.Count > 0)
@@ -392,7 +411,46 @@ public sealed class MainViewModel : Observable
             MessageBox.Show($"Updated from the bundle: {string.Join(", ", r.SettingsUpdated)}.\n\nPatchSync restarts now to pick them up.", "Import bundle", MessageBoxButton.OK, MessageBoxImage.Information);
             Process.Start(new ProcessStartInfo(AppPaths.ExePath) { UseShellExecute = true });
             Application.Current.Shutdown();
+            return true;
         }
+        return false;
+    }
+
+    /// <summary>Puts the bundle import itself into the permanent import log (before any scan), with its complete log.</summary>
+    void RecordBundleImport(string bundleFile, (string Who, string Purpose) by, BundleService.ImportResult? r, string? failure)
+    {
+        var files = new List<ImportFile>();
+        foreach (var f in r?.Info.Files ?? new List<BundleService.BundleFile>())
+        {
+            var problem = r!.Problems.FirstOrDefault(p => p.StartsWith(f.Path + ":", StringComparison.OrdinalIgnoreCase));
+            files.Add(new ImportFile { Path = f.Path, Size = f.Bytes, SHA256 = f.SHA256, Status = "NotChecked",
+                Note = problem ?? "Copied and its SHA256 matched the bundle's list; not scanned yet" });
+        }
+        var sb = new System.Text.StringBuilder();
+        if (r is not null)
+            sb.AppendLine($"Bundle made {r.Info.Created} by {r.Info.CreatedBy} (PatchSync {r.Info.PatchSyncVersion}, ClamAV databases {r.Info.ClamAvDatabases})").AppendLine();
+        sb.AppendLine("----- Log of the bundle import -----");
+        foreach (var l in TakeCapture()) sb.AppendLine(l);
+        var problems = r?.Problems.Count ?? 0;
+        var job = new ImportJob
+        {
+            When = DateTime.Now.ToString("yyyy-MM-dd HH:mm"), ImportedBy = by.Who, Purpose = by.Purpose, Sources = new List<string> { "Transfer bundle: " + bundleFile },
+            WindowsUser = $"{Environment.UserDomainName}\\{Environment.UserName} on {Environment.MachineName}",
+            Files = files, Result = r is null ? "Error" : problems > 0 ? "Problem" : "Warning",
+            Summary = r is null ? failure ?? "The import did not finish"
+                : problems > 0 ? $"Bundle import: {problems} of {r.Info.Files.Count} file(s) did NOT import cleanly. Not scanned"
+                : $"Bundle imported: {r.Files} file(s) copied and checked against the bundle's SHA256 list. NOT SCANNED yet",
+            Notes = sb.ToString().TrimEnd(),
+            Engine = "Import only: SHA256 check against the bundle's list (no virus scan yet)",
+        };
+        try
+        {
+            ImportLog.Append(job);
+            _lastBundleEntry = job.Seq;
+            SelectedImportMonth = ImportLog.CurrentMonth; LoadImportLog();
+            Append($"Bundle import recorded in the File imports log as entry {job.Seq}: {job.Result.ToUpperInvariant()} - {job.Summary}");
+        }
+        catch (Exception ex) { Append("The bundle import could not be recorded in the import log: " + ex.Message); MessageBox.Show(ex.Message, "Import log", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     void ReloadRows()
@@ -506,7 +564,7 @@ public sealed class MainViewModel : Observable
         var ask = new ImportDetailsWindow(
             new[] { "Repository: " + RepositoryPath, $"{packages.Count} package(s): {string.Join(", ", packages)}" },
             "Scan the transfer bundle", "Everything in the repository will be scanned (each package, one at a time):", "What is this bundle for?", "Scan the bundle",
-            $"Transfer bundle {Month}") { Owner = Application.Current.MainWindow };
+            $"Transfer bundle {Month}", _lastImporter?.Who ?? "") { Owner = Application.Current.MainWindow };
         if (ask.ShowDialog() != true) return;
         lock (_captureLock) _capture = new List<string>();
         try
@@ -519,19 +577,11 @@ public sealed class MainViewModel : Observable
         finally { _scanning = false; lock (_captureLock) _capture = null; }
     }
 
-    /// <summary>The complete log of this bundle's import (if it was imported in the last session) and of the scan, for the record's notes.</summary>
+    /// <summary>The complete log of the scan (and a pointer to the bundle's import entry), for the record's notes.</summary>
     string FullHistory()
     {
         var sb = new System.Text.StringBuilder();
-        try
-        {
-            if (File.Exists(BundleImportLogPath))
-            {
-                var imp = File.ReadAllLines(BundleImportLogPath);
-                if (imp.Length > 0) { sb.AppendLine().AppendLine().AppendLine("----- Log of the bundle import -----"); foreach (var l in imp) sb.AppendLine(l); }
-            }
-        }
-        catch { }
+        if (_lastBundleEntry > 0) sb.AppendLine().AppendLine().AppendLine($"This scan follows the bundle import recorded as entry {_lastBundleEntry} (see its notes for the import log).");
         var scan = TakeCapture();
         if (scan.Count > 0) { sb.AppendLine().AppendLine().AppendLine("----- Log of the bundle scan -----"); foreach (var l in scan) sb.AppendLine(l); }
         return sb.ToString().TrimEnd();
@@ -568,7 +618,6 @@ public sealed class MainViewModel : Observable
         {
             ImportLog.Append(job);
             SelectedImportMonth = ImportLog.CurrentMonth; LoadImportLog();
-            try { if (File.Exists(BundleImportLogPath)) File.Move(BundleImportLogPath, BundleImportLogPath + ".recorded", true); } catch { }   // now part of the permanent record
             Append($"Bundle scan recorded in the File imports log as entry {job.Seq}: {job.Result.ToUpperInvariant()} - {job.Summary}");
         }
         catch (Exception ex) { Append("The bundle scan could not be recorded in the import log: " + ex.Message); MessageBox.Show(ex.Message, "Import log", MessageBoxButton.OK, MessageBoxImage.Warning); }
