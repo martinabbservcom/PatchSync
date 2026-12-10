@@ -99,6 +99,7 @@ public sealed class AppConfig
         ["DotNet8-DesktopRuntime-x64"] = "Microsoft .NET 8 Desktop Runtime (x64)", ["Edge-Enterprise-x64"] = "Microsoft Edge Enterprise (x64)",
         ["Defender-Definitions"] = "Microsoft Defender definitions", ["ClamAV-Windows"] = "ClamAV for Windows (x64)", ["ClamAV-Databases"] = "ClamAV virus databases",
         ["Win11-24H2-DotNet"] = ".NET Framework update",
+        ["Delcom-SetPID-Windows"] = "Delcom SetPID utility (Windows)", ["Delcom-Setup"] = "Delcom Setup utility",
         ["Server2022-DotNet-35-48-481"] = ".NET Framework 3.5, 4.8 and 4.8.1", ["Server2022-DotNet-35-48"] = ".NET Framework 3.5 and 4.8",
         ["Server2022-DotNet-35-481"] = ".NET Framework 3.5 and 4.8.1", ["Server2025-DotNet-35-481"] = ".NET Framework 3.5 and 4.8.1",
     };

@@ -228,6 +228,30 @@
                         "PdqSkip":  true
                     },
                     {
+                        "Name":  "Delcom-SetPID-Windows",
+                        "Enabled":  false,
+                        "Type":  "Url",
+                        "Url":  "https://www.delcomproducts.com/downloads/delcomSetPIDwin.exe",
+                        "VerifySignature":  true,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "SignerName":  "Delcom Products",
+                        "PdqSkip":  true
+                    },
+                    {
+                        "Name":  "Delcom-Setup",
+                        "Enabled":  false,
+                        "Type":  "Url",
+                        "Url":  "https://www.delcomproducts.com/downloads/DelcomSetup.exe",
+                        "VerifySignature":  true,
+                        "Query":  "",
+                        "Include":  "",
+                        "Exclude":  "",
+                        "SignerName":  "Delcom Products",
+                        "PdqSkip":  true
+                    },
+                    {
                         "Name":  "WinSCP",
                         "Enabled":  false,
                         "Type":  "Web",

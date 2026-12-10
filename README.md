@@ -196,3 +196,7 @@ On first launch a downloaded copy offers to install itself: for the current user
 ## What's new in 1.8.5
 
 - **Files over 2 GB** (for example a Windows cumulative update): ClamAV for Windows cannot read them and used to fail the whole package ("Can't fstat descriptor"). They are now skipped by ClamAV and scanned by **Microsoft Defender** instead (detection only, nothing is removed), in the package scan and in File imports. The rest of the package is still scanned by ClamAV. A Defender detection is red; if Defender cannot scan the file either, the row shows Not fully checked with the reason.
+
+## What's new in 1.8.6
+
+- Two new packages in the built-in list (switched off until you tick them): **Delcom SetPID utility (Windows)** and **Delcom Setup utility**, both downloaded from delcomproducts.com and signature-checked. They are left out of the PDQ export (the SetPID tool is a command-line utility, and DelcomSetup's silent switches are not known).
