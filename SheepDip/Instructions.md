@@ -9,6 +9,8 @@ How the pieces fit:
     downloads virus definitions           right-click "Scan with ClamAV"         clean, with a scan record
     (carried across on approved media)    scan record + log written
 
+**Scanning the PatchSync repository:** you do not need this kit for that. Install PatchSync on the Sheep Dip PC as an air-gapped PC, import the transfer bundle and click Scan (see the PatchSync help page "The air-gapped (sheep-dip) PC"). This kit is for scanning other files and folders from the right-click menu.
+
 Nothing here is affiliated with or endorsed by ClamAV, Cisco or Microsoft. A clean scan means ClamAV found nothing matching its current definitions. It does not prove a file is safe, so keep your normal import procedure.
 
 # 1. One-time setup

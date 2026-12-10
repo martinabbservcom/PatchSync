@@ -24,13 +24,13 @@ public static class Installer
     }
 
     /// <summary>Installs for the current user; returns the path of the installed exe.</summary>
-    public static string InstallForUser() =>
-        CopyPayload(AppPaths.UserInstallDir, AppPaths.UserInstallDir, machine: false);
+    public static string InstallForUser(bool airGap = false) =>
+        CopyPayload(AppPaths.UserInstallDir, AppPaths.UserInstallDir, machine: false, airGap);
 
     /// <summary>Runs in an elevated copy of the app (--install-machine). Returns 0 on success.</summary>
-    public static int InstallForAllUsers()
+    public static int InstallForAllUsers(bool airGap = false)
     {
-        try { CopyPayload(AppPaths.MachineInstallDir, AppPaths.MachineDataDir, machine: true); return 0; }
+        try { CopyPayload(AppPaths.MachineInstallDir, AppPaths.MachineDataDir, machine: true, airGap); return 0; }
         catch (Exception ex)
         {
             try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "PatchSync-install.log"), ex.ToString()); } catch { }
@@ -39,18 +39,21 @@ public static class Installer
     }
 
     /// <summary>Starts this exe again with a UAC prompt. Returns the exit code, or null if the prompt was declined.</summary>
-    public static int? RunElevated(string argument)
+    public static int? RunElevated(string argument) => RunElevatedExe(AppPaths.ExePath, argument);
+
+    /// <summary>Starts the given PatchSync.exe (for example the newer one from a bundle) with a UAC prompt.</summary>
+    public static int? RunElevatedExe(string exe, string argument)
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo(AppPaths.ExePath, argument) { UseShellExecute = true, Verb = "runas" });
+            using var p = Process.Start(new ProcessStartInfo(exe, argument) { UseShellExecute = true, Verb = "runas" });
             p!.WaitForExit();
             return p.ExitCode;
         }
         catch (System.ComponentModel.Win32Exception) { return null; }   // user said No at the UAC prompt
     }
 
-    static string CopyPayload(string installDir, string dataDir, bool machine)
+    static string CopyPayload(string installDir, string dataDir, bool machine, bool airGap)
     {
         var source = AppPaths.ExePath;
         var sourceDir = AppPaths.ExeDir;
@@ -76,6 +79,9 @@ public static class Installer
             if (File.Exists(from) && !File.Exists(to) && !string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) File.Copy(from, to);
         }
         CopyBrandingLogo(sourceDir, dataDir);
+        // Air-gapped PC: the marker lives in the data folder, so every user of this PC gets the stripped-down program.
+        if (airGap || File.Exists(Path.Combine(sourceDir, "airgap.txt")))
+            File.WriteAllText(Path.Combine(dataDir, "airgap.txt"), "Air-gapped PC: this file switches PatchSync to air-gapped mode. Delete it to switch the download features back on.\r\n");
 
         if (machine)   // all users may change the shared config and repository
             Run("icacls.exe", $"\"{dataDir}\" /grant *S-1-5-32-545:(OI)(CI)M /T /Q");

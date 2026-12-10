@@ -62,6 +62,8 @@ public sealed class AppConfig
 
     static readonly JsonSerializerOptions Opts = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
 
+    public static AppConfig? Parse(string json) { try { return JsonSerializer.Deserialize<AppConfig>(json, Opts); } catch { return null; } }
+
     public static AppConfig Load(string path)
     {
         var created = !File.Exists(path);
@@ -196,6 +198,13 @@ public sealed class ManifestEntry
     public string Downloaded { get; set; } = "";
     public string Integrity { get; set; } = "";       // "Verified", "Failed", or empty when there was nothing to compare against
     public string IntegrityNote { get; set; } = "";   // what was compared, and against what
+
+    // Virus scan on the air-gapped (sheep-dip) side; cleared when a transfer bundle is imported.
+    public string Scan { get; set; } = "";            // "Clean", "Infected" or "Error"; empty = not scanned
+    public string ScanNote { get; set; } = "";        // what was found, or why the scan could not finish
+    public string ScannedAt { get; set; } = "";
+    public string ScannedBy { get; set; } = "";       // who ran the scan (DOMAIN\user on MACHINE)
+    public string ScanEngine { get; set; } = "";      // ClamAV version and the date of its databases
 }
 
 public sealed class Manifest
@@ -341,6 +350,12 @@ public sealed class PatchRow : Observable
     }
     public string IntegrityText { get => _integrityText; set => Set(ref _integrityText, value); }
     public Brush IntegrityBrush => Integrity switch { "Verified" => Green, "Failed" => Red, "NoHash" => Amber, _ => Grey };
+
+    // Scan light (air-gapped side): green = scanned and clean, red = a problem was found, grey = not scanned yet (or not applicable).
+    string _scan = "", _scanText = "Not scanned yet";
+    public string Scan { get => _scan; set { if (Set(ref _scan, value)) Raise(nameof(ScanBrush)); } }
+    public string ScanText { get => _scanText; set => Set(ref _scanText, value); }
+    public Brush ScanBrush => Scan switch { "Clean" => Green, "Infected" or "Error" => Red, _ => Grey };
 
     public static PatchRow From(TargetConfig t) => new()
         { Name = t.Name, Enabled = t.Enabled, Query = t.Query, Include = t.Include, Exclude = t.Exclude,

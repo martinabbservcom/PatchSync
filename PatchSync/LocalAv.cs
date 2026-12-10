@@ -1,0 +1,266 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace PatchSync;
+
+/// <summary>
+/// PatchSync's own private ClamAV on the air-gapped machine: installed from the repository (the transfer bundle) into the PatchSync data
+/// folder, with the virus databases checked and installed alongside. It is used only by PatchSync's Scan button (no service, no right-click
+/// entry, nothing else on the PC uses it); the sheep-dip kit remains the way to get ClamAV as a general scanner.
+/// </summary>
+public static class LocalAv
+{
+    /// <summary>How much older than the newest file the databases may be before scanning is refused (upgrading the AV is a Monday-morning job).</summary>
+    public static readonly TimeSpan Grace = TimeSpan.FromDays(7);
+
+    /// <summary>The PatchSync data folder's ClamAV folder. (PATCHSYNC_CLAMDIR overrides it, for testing.)</summary>
+    public static string Dir => Environment.GetEnvironmentVariable("PATCHSYNC_CLAMDIR") is { Length: > 0 } d ? d : Path.Combine(AppPaths.DataDir, "ClamAV");
+    public static string ProgramDir => Path.Combine(Dir, "program");
+    public static string DbDir => Path.Combine(Dir, "db");
+    static string ScanExe => Path.Combine(ProgramDir, "clamscan.exe");
+
+    sealed class State { public string Version { get; set; } = ""; public string InstalledAt { get; set; } = ""; public string InstalledBy { get; set; } = ""; }
+
+    public static bool Installed => File.Exists(ScanExe) && DbDate(DbDir) is not null;
+
+    static string? _version;
+    /// <summary>The installed ClamAV program version, read from clamscan --version ("ClamAV 1.5.5/28206/...").</summary>
+    public static string InstalledVersion
+    {
+        get
+        {
+            if (_version is not null) return _version;
+            try
+            {
+                var psi = new ProcessStartInfo(ScanExe, "--version") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, WorkingDirectory = ProgramDir };
+                using var p = Process.Start(psi)!;
+                var o = p.StandardOutput.ReadToEnd(); p.WaitForExit(15000);
+                var m = Regex.Match(o, @"ClamAV\s+(\d+(\.\d+)+)");
+                return _version = m.Success ? m.Groups[1].Value : "";
+            }
+            catch { return ""; }
+        }
+    }
+
+    // ---- What the repository (the imported bundle) holds ----
+    public static string? RepoZip(string repo)
+    {
+        var dir = Path.Combine(RepoLayout.LatestDir(repo), "ClamAV-Windows");
+        if (!Directory.Exists(dir)) return null;
+        return Directory.GetFiles(dir, "*.zip").OrderByDescending(f => VersionOf(f)).ThenByDescending(File.GetLastWriteTime).FirstOrDefault();
+    }
+
+    public static string RepoDbDir(string repo) => Path.Combine(RepoLayout.LatestDir(repo), "ClamAV-Databases", "db");
+
+    public static Version VersionOf(string zipName)
+    {
+        var m = Regex.Match(Path.GetFileName(zipName), @"clamav-(\d+(\.\d+)+)", RegexOptions.IgnoreCase);
+        return m.Success && Version.TryParse(m.Groups[1].Value, out var v) ? v : new Version(0, 0);
+    }
+
+    /// <summary>The build date of the newest database in a folder (read from the header of each .cvd/.cld file), or null if there are none.</summary>
+    public static DateTime? DbDate(string dir)
+    {
+        if (!Directory.Exists(dir)) return null;
+        DateTime? best = null;
+        foreach (var f in Directory.EnumerateFiles(dir).Where(f => f.EndsWith(".cvd", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".cld", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                var buf = new byte[512];
+                using var fs = File.OpenRead(f);
+                var n = fs.Read(buf, 0, buf.Length);
+                var head = Encoding.ASCII.GetString(buf, 0, n);
+                if (!head.StartsWith("ClamAV-VDB:")) continue;
+                var stamp = head.Split(':')[1];                      // "08 Dec 2026 10-23 +0000"
+                if (DateTimeOffset.TryParseExact(stamp, "dd MMM yyyy HH-mm zzz", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dto)
+                    || DateTimeOffset.TryParseExact(stamp, "d MMM yyyy HH-mm zzz", CultureInfo.InvariantCulture, DateTimeStyles.None, out dto))
+                {
+                    var local = dto.LocalDateTime;
+                    if (best is null || local > best) best = local;
+                }
+            }
+            catch { }
+        }
+        return best;
+    }
+
+    public static string Describe()
+    {
+        if (!Installed) return "ClamAV is not installed on this PC yet";
+        var d = DbDate(DbDir);
+        return $"ClamAV {InstalledVersion}, databases dated {d:yyyy-MM-dd HH:mm}";
+    }
+
+    /// <summary>True when the repository has a newer ClamAV program or newer databases than the installed ones.</summary>
+    public static bool RepoIsNewer(string repo)
+    {
+        var zip = RepoZip(repo); var db = DbDate(RepoDbDir(repo));
+        if (zip is null && db is null) return false;
+        if (!Installed) return true;
+        if (zip is not null && Version.TryParse(InstalledVersion, out var have) && VersionOf(zip) > have) return true;
+        return db is not null && db > DbDate(DbDir);
+    }
+
+    // ---- Install / upgrade ----
+    static async Task<(int Code, string Out)> RunAsync(string exe, string args)
+    {
+        var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        using var p = Process.Start(psi)!;
+        var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
+        await p.WaitForExitAsync();
+        return (p.ExitCode, ((await o) + (await e)).Trim());
+    }
+
+    /// <summary>Installs or upgrades PatchSync's ClamAV from the repository: the program (when the zip is newer) and the verified virus databases.</summary>
+    public static async Task InstallFromRepoAsync(string repo, Action<string> log)
+    {
+        var zip = RepoZip(repo);
+        var db = RepoDbDir(repo);
+        var repoDb = DbDate(db);
+        var haveProgram = File.Exists(ScanExe);
+        if (zip is null && !haveProgram) throw new InvalidOperationException("The repository has no ClamAV for Windows zip. Import a transfer bundle that contains ClamAV-Windows first.");
+        if (repoDb is null && DbDate(DbDir) is null) throw new InvalidOperationException("The repository has no ClamAV virus databases. Import a transfer bundle that contains ClamAV-Databases first.");
+        Directory.CreateDirectory(Dir); Directory.CreateDirectory(DbDir);
+
+        if (zip is not null && (!haveProgram || !Version.TryParse(InstalledVersion, out var have) || VersionOf(zip) > have))
+        {
+            log($"Installing ClamAV {VersionOf(zip)} from {Path.GetFileName(zip)} ...");
+            var tmp = Path.Combine(Dir, "unpack-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                ZipFile.ExtractToDirectory(zip, tmp);
+                var exe = Directory.EnumerateFiles(tmp, "clamscan.exe", SearchOption.AllDirectories).FirstOrDefault()
+                    ?? throw new InvalidOperationException("clamscan.exe was not found inside " + Path.GetFileName(zip));
+                if (Directory.Exists(ProgramDir)) Directory.Delete(ProgramDir, true);
+                Directory.Move(Path.GetDirectoryName(exe)!, ProgramDir);
+            }
+            finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { } }
+            _version = null;
+        }
+
+        if (repoDb is not null && (DbDate(DbDir) is not { } cur || repoDb > cur))
+        {
+            log($"Verifying and installing the virus databases dated {repoDb:yyyy-MM-dd HH:mm} ...");
+            await InstallDatabasesAsync(repo, db, log);
+        }
+        _version = null;
+        log("ClamAV is ready: " + Describe());
+    }
+
+    static async Task InstallDatabasesAsync(string repo, string srcDir, Action<string> log)
+    {
+        var sigtool = Path.Combine(ProgramDir, "sigtool.exe");
+        var expected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (Manifest.Load(RepoLayout.LatestDir(repo)).Entries.TryGetValue("ClamAV-Databases", out var me))
+            foreach (var f in me.Files) expected[Path.GetFileName(f.File)] = f.SHA256;
+
+        async Task<(bool Ok, int Version)> Info(string file)
+        {
+            var r = await RunAsync(sigtool, $"--info \"{file}\"");
+            var m = Regex.Match(r.Out, @"Version:\s*(\d+)");
+            return (r.Out.Contains("Verification OK"), m.Success ? int.Parse(m.Groups[1].Value) : -1);
+        }
+        bool IsDb(string f, string n) => Path.GetFileName(f).Equals(n + ".cvd", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(f).Equals(n + ".cld", StringComparison.OrdinalIgnoreCase);
+
+        var plan = new List<(string Name, string Src, int NewV, int OldV)>();
+        foreach (var n in new[] { "main", "daily", "bytecode" })
+        {
+            var src = Directory.GetFiles(srcDir).Where(f => IsDb(f, n)).OrderBy(f => f).FirstOrDefault()
+                ?? throw new InvalidOperationException($"Missing {n}.cvd / {n}.cld in the repository's ClamAV-Databases.");
+            var nw = await Info(src);   // ClamAV's own signature check
+            if (!nw.Ok) throw new InvalidOperationException($"{Path.GetFileName(src)} failed ClamAV's own signature verification; it was not installed.");
+            if (expected.TryGetValue(Path.GetFileName(src), out var want))
+            {
+                await using var fs = File.OpenRead(src);
+                if (!Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(fs)).Equals(want, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"{Path.GetFileName(src)} does not match the SHA256 in the repository's manifest; it was not installed.");
+            }
+            var curV = -1;
+            foreach (var c in Directory.GetFiles(DbDir).Where(f => IsDb(f, n))) curV = Math.Max(curV, (await Info(c)).Version);
+            if (nw.Version < curV) throw new InvalidOperationException($"{Path.GetFileName(src)} is version {nw.Version} but version {curV} is installed; not downgrading.");
+            plan.Add((n, src, nw.Version, curV));
+        }
+        foreach (var p in plan)
+        {
+            if (p.NewV == p.OldV) { log($"{p.Name}: already at version {p.NewV}"); continue; }
+            var dest = Path.Combine(DbDir, Path.GetFileName(p.Src));
+            File.Copy(p.Src, dest + ".new", true);
+            foreach (var old in Directory.GetFiles(DbDir).Where(f => IsDb(f, p.Name))) File.Delete(old);
+            File.Move(dest + ".new", dest, true);
+            log($"{p.Name}: {p.OldV} -> {p.NewV}");
+        }
+    }
+
+    public sealed record ScanResult(bool Clean, bool Error, string Note);
+
+    /// <summary>
+    /// Scans several folders in one clamscan run (loading the signature databases takes a minute, so once is much quicker than per package)
+    /// and sorts what it reports back to the folder each file was in.
+    /// </summary>
+    public static async Task<Dictionary<string, ScanResult>> ScanAsync(IReadOnlyList<string> folders, Action<string> log, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo(ScanExe)
+        {
+            WorkingDirectory = ProgramDir, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true,
+        };
+        foreach (var a in new[]
+        {
+            "--database=" + DbDir, "--recursive", "--infected",
+            // the defaults silently skip files over 100 MB; allow the largest clamscan accepts and report anything it still cannot scan
+            "--max-filesize=4000M", "--max-scansize=4000M", "--max-scantime=3600000", "--alert-exceeds-max=yes",
+        }) psi.ArgumentList.Add(a);
+        foreach (var f in folders) psi.ArgumentList.Add(f);
+
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("clamscan could not be started");
+        using var reg = ct.Register(() => { try { p.Kill(true); } catch { } });
+        var outTask = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var errTask = p.StandardError.ReadToEndAsync(CancellationToken.None);
+        await p.WaitForExitAsync(CancellationToken.None);
+        ct.ThrowIfCancellationRequested();
+        var stdout = await outTask; var stderr = (await errTask).Trim();
+        var lines = stdout.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+
+        string? Owner(string line)
+        {
+            var path = line.Contains(": ") ? line[..line.LastIndexOf(": ", StringComparison.Ordinal)] : line;
+            foreach (var f in folders)
+            {
+                var root = Path.TrimEndingDirectorySeparator(f);
+                if (path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || path.Equals(root, StringComparison.OrdinalIgnoreCase)) return f;
+            }
+            return null;
+        }
+
+        var found = lines.Where(l => l.EndsWith("FOUND")).ToList();
+        var errors = lines.Where(l => l.EndsWith("ERROR") || l.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase)).ToList();
+        var summaryErrors = lines.Select(l => Regex.Match(l, @"Total errors:\s*(\d+)")).Where(m => m.Success).Select(m => int.Parse(m.Groups[1].Value)).FirstOrDefault();
+        var result = new Dictionary<string, ScanResult>(StringComparer.OrdinalIgnoreCase);
+
+        if (p.ExitCode is not (0 or 1))   // clamscan itself failed: nothing can be trusted
+        {
+            var why = stderr.Length > 0 ? stderr : string.Join(" ", lines.Take(3));
+            var note = "The scan could not finish: " + (why.Length > 300 ? why[..300] : why);
+            foreach (var f in folders) result[f] = new ScanResult(false, true, note);
+            return result;
+        }
+        foreach (var f in folders)
+        {
+            var mine = found.Where(l => Owner(l) == f).ToList();
+            var myErr = errors.Where(l => Owner(l) == f).ToList();
+            if (mine.Count > 0) result[f] = new ScanResult(false, false, string.Join("; ", mine.Take(5).Select(l => l.Replace(f, "").TrimStart('\\'))) + (mine.Count > 5 ? $" (+{mine.Count - 5} more)" : ""));
+            else if (myErr.Count > 0) result[f] = new ScanResult(false, true, "Some files could not be scanned: " + myErr[0]);
+            else result[f] = new ScanResult(true, false, "No threats found");
+        }
+        // errors clamscan did not tie to a folder (or only a count): do not call anything clean on that basis
+        if (summaryErrors > 0 && errors.Count(l => Owner(l) is not null) < summaryErrors)
+            foreach (var f in folders.Where(f => result[f].Clean)) result[f] = new ScanResult(false, true, $"clamscan reported {summaryErrors} error(s) it could not tie to a package; see its log");
+        if (stderr.Length > 0) log("clamscan: " + (stderr.Length > 400 ? stderr[..400] : stderr));
+        return result;
+    }
+}

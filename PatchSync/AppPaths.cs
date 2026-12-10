@@ -33,6 +33,13 @@ public static class AppPaths
         }
     }
 
+    /// <summary>
+    /// Air-gapped mode: an empty airgap.txt in the data folder (or beside the exe) switches off everything that needs the internet and
+    /// removes those buttons. The install window writes it when "air-gapped" is ticked; a transfer bundle carries one beside PatchSync.exe.
+    /// </summary>
+    public static bool AirGapped { get; } = File.Exists(Path.Combine(AppContext.BaseDirectory, "airgap.txt"))
+        || File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PatchSync", "airgap.txt"));
+
     public static string DataDir => Kind == InstallKind.Machine ? MachineDataDir : ExeDir;
 
     public static string DataPath(string file)

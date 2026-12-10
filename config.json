@@ -364,17 +364,6 @@
                         "PdqSkip":  true
                     },
                     {
-                        "Name":  "HYCU-Licensing",
-                        "Enabled":  false,
-                        "Type":  "Manual",
-                        "Url":  "https://licensing.hycu.com/overview",
-                        "Query":  "",
-                        "Include":  "",
-                        "Exclude":  "",
-                        "Notes":  "HYCU licensing portal: sign in to get licences (not a file).",
-                        "PdqSkip":  true
-                    },
-                    {
                         "Name":  "Cisco-Switches",
                         "Enabled":  false,
                         "Type":  "Manual",

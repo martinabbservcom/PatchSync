@@ -153,3 +153,11 @@ On first launch a downloaded copy offers to install itself: for the current user
 
 - **ClamAV for Windows (x64)** is now a package: PatchSync finds the latest release on GitHub, downloads the Windows zip into `Repo\Latest\ClamAV-Windows` and checks its SHA256 against the value GitHub publishes. The ClamAV virus databases row sits under it. This replaces the manual download in the Sheep Dip instructions.
 - Manual packages show **In repo <version>**, reading the version from the saved file (or its file name), and **Manual Check** in the Latest column.
+
+## What's new in 1.7.0
+
+- **Transfer bundle**: *Export transfer bundle* zips the repository, the package list, PatchSync.exe and a SHA256 list of every file into one file for the sheep-dip PC.
+- **Air-gapped mode**: tick *This PC is air-gapped* at install (or place an `airgap.txt` beside the exe). All internet features are removed from the window; the sheep-dip PC shows *Import transfer bundle*, *Install / upgrade ClamAV*, *Scan* and *Export to PDQ*.
+- **Import** (browse to the zip, e.g. on a USB drive) unzips into the local repository, replacing older files, verifies every file against the bundle and resets the new **Scanned** light. **Install ClamAV** sets up PatchSync's own ClamAV from the repository (greyed out once installed). **Scan** runs it over each package and records who scanned what, when, and with which databases; it is refused when the databases are more than a week older than the newest file. After a scan the installed ClamAV is brought up to date from the repository.
+- **Install Defender update** installs the Defender definitions from the repository, and two status lines at the top show whether ClamAV and Defender are up to date on the air-gapped PC.
+- The install window now recommends installing for all users.

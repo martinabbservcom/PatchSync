@@ -32,6 +32,9 @@ public sealed class MainViewModel : Observable
         set { if (_config.RepositoryPath != value) { _config.RepositoryPath = value; _service.RepositoryPath = value; Raise(); } }
     }
     public string NextText { get => _nextText; private set => Set(ref _nextText, value); }
+    /// <summary>Air-gapped mode (airgap.txt present): no internet features, so their buttons are removed rather than disabled.</summary>
+    public bool IsAirGapped => AppPaths.AirGapped;
+    public bool IsNotAirGapped => !AppPaths.AirGapped;
     public string LogText { get => _log; private set => Set(ref _log, value); }
     public bool IsBusy { get => _busy; private set { if (Set(ref _busy, value)) _commands.ForEach(c => c.Refresh()); } }
 
@@ -109,6 +112,11 @@ public sealed class MainViewModel : Observable
         catch (Exception ex) { Log("failed: " + ex.Message); return 1; }
     }
 
+    public ICommand ExportBundleCommand { get; }
+    public ICommand ImportBundleCommand { get; }
+    public ICommand InstallAvCommand { get; }
+    AsyncCommand? _installAv;
+    public ICommand ScanCommand { get; }
     public ICommand CheckCommand { get; }
     public ICommand DownloadOutdatedCommand { get; }
     public ICommand ExportPdqCommand { get; }
@@ -127,7 +135,7 @@ public sealed class MainViewModel : Observable
             if (_selectedRow != value) SaveIfChanged();      // leaving a row saves whatever was edited on it
             if (!Set(ref _selectedRow, value)) return;
             Raise(nameof(HasSelection));
-            if (value is not null) BottomTab = 0;      // show the details form when a package is picked
+            if (value is not null && !IsAirGapped) BottomTab = 0;      // show the details form when a package is picked
         }
     }
     public bool HasSelection => _selectedRow is not null;
@@ -146,20 +154,29 @@ public sealed class MainViewModel : Observable
         _config = AppConfig.Load(ConfigPath);
         _service = new PatchService(_config.RepositoryPath) { Log = Append };
         foreach (var t in _config.Targets) { var row = PatchRow.From(t); Rows.Add(row); WatchEnabled(row); }
+        if (IsAirGapped) { foreach (var r in Rows.ToList()) { _service.LoadOffline(r); if (_service.FindEntry(r) is null) Rows.Remove(r); } }
 
         foreach (var m in _config.Migrated) Append("List fixed: " + m);
         _savedJson = Snapshot();
         var today = DateTime.Today;
-        Month = PatchTuesday.CycleMonth(today);
+        Month = IsAirGapped ? NewestMonth(_config.RepositoryPath) ?? PatchTuesday.CycleMonth(today) : PatchTuesday.CycleMonth(today);
         SortRows();
-        foreach (var r in Rows) { _service.LoadIntegrity(r, Month); if (r.IsManual) r.ManualFolder = _service.FolderFor(r); }
+        if (!IsAirGapped) foreach (var r in Rows) { _service.LoadIntegrity(r, Month); if (r.IsManual) r.ManualFolder = _service.FolderFor(r); }
         var next = PatchTuesday.Next(today);
-        NextText = $"Cycle {Month}   |   Next Patch Tuesday: {next:dddd d MMMM yyyy} ({(next - today).Days} days)";
+        NextText = IsAirGapped ? AirGapSummary() : $"Cycle {Month}   |   Next Patch Tuesday: {next:dddd d MMMM yyyy} ({(next - today).Days} days)";
 
         ToggleThemeCommand = Cmd(() => { ThemeManager.Toggle(); Raise(nameof(ThemeButtonText)); return Task.CompletedTask; }, needsIdle: false);
         CheckAppUpdateCommand = Cmd(() => CheckAppUpdate(false));
         InstallUpdateCommand = Cmd(InstallUpdate);
-        _ = CheckAppUpdate(silent: true);
+        if (!IsAirGapped) _ = CheckAppUpdate(silent: true);
+        ExportBundleCommand = Cmd(() => Run(ExportBundle));
+        ImportBundleCommand = Cmd(() => Run(ImportBundle));
+        _installAv = new AsyncCommand(() => Run(ct => InstallAvAsync()), () => !IsBusy && !LocalAv.Installed);   // greyed out once ClamAV is installed
+        _commands.Add(_installAv); InstallAvCommand = _installAv;
+        _installDef = new AsyncCommand(() => Run(InstallDefender), () => !IsBusy && LocalDefender.RepoIsNewer(RepositoryPath));
+        _commands.Add(_installDef); InstallDefenderCommand = _installDef;
+        if (IsAirGapped) RefreshAvStatus();
+        ScanCommand = Cmd(() => Run(ScanAll));
         CheckCommand = Cmd(() => Run(CheckAll));
         DownloadOutdatedCommand = Cmd(DownloadOrStop, needsIdle: false);
         ExportPdqCommand = Cmd(() => { ExportPdq(); return Task.CompletedTask; });
@@ -212,6 +229,7 @@ public sealed class MainViewModel : Observable
 
     async Task CheckAll(CancellationToken ct)
     {
+        if (IsAirGapped) return;
         Append($"Checking {Month} against the Update Catalog ...");
         foreach (var r in Rows.Where(r => r.Enabled))
         {
@@ -223,6 +241,7 @@ public sealed class MainViewModel : Observable
 
     async Task Download(Func<PatchRow, bool> pick, CancellationToken ct)
     {
+        if (IsAirGapped) return;
         var list = Rows.Where(pick).ToList();
         if (list.Count == 0) { Append("Nothing to download. Run Check first, or tick rows."); return; }
         foreach (var r in list)
@@ -271,6 +290,204 @@ public sealed class MainViewModel : Observable
             Process.Start("explorer.exe", r.OutputDir);
         }
         catch (Exception ex) { Append("PDQ export failed: " + ex.Message); MessageBox.Show(ex.Message, "Export to PDQ"); }
+    }
+
+    // ---- Transfer bundle, and the air-gapped side: import, ClamAV, scan ----
+    static string? NewestMonth(string repo) =>
+        Directory.Exists(repo) ? Directory.GetDirectories(repo).Select(Path.GetFileName).Where(n => System.Text.RegularExpressions.Regex.IsMatch(n!, @"^\d{4}-\d{2}$")).OrderByDescending(n => n).FirstOrDefault() : null;
+
+    string AirGapSummary() => $"AIR-GAPPED   |   {LocalAv.Describe()}";
+
+    async Task ExportBundle(CancellationToken ct)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Save the transfer bundle (choose where it goes, for example a USB drive)", Filter = "Transfer bundle (*.zip)|*.zip", FileName = $"PatchSync-Transfer-{DateTime.Now:yyyyMMdd}.zip",
+            InitialDirectory = DriveInfo.GetDrives().FirstOrDefault(d => d.DriveType == DriveType.Removable && d.IsReady)?.RootDirectory.FullName ?? "",
+        };
+        if (dlg.ShowDialog() != true) return;
+        var (files, bytes) = await BundleService.ExportAsync(RepositoryPath, dlg.FileName, Append, ct);
+        Append($"Bundle written: {dlg.FileName} ({files} repository files, {DirectClient.FormatSize(bytes)} before compression). Copy it to the air-gapped PC; it carries PatchSync.exe too.");
+        Process.Start("explorer.exe", $"/select,\"{dlg.FileName}\"");
+    }
+
+    async Task ImportBundle(CancellationToken ct)
+    {
+        var usb = DriveInfo.GetDrives().FirstOrDefault(d => d.DriveType == DriveType.Removable && d.IsReady)?.RootDirectory.FullName;
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Choose the transfer bundle (it is unzipped into this PC's repository, replacing older files)",
+            Filter = "Transfer bundle (*.zip)|*.zip", InitialDirectory = usb ?? "",
+        };
+        if (dlg.ShowDialog() != true) return;
+        var r = await BundleService.ImportAsync(dlg.FileName, RepositoryPath, Append, ct);
+        Append($"Imported {r.Files} of {r.Info.Files.Count} files. The Scanned lights are off until you scan.");
+        foreach (var p in r.Problems) Append("PROBLEM: " + p);
+
+        if (r.HasConfig)   // the package list that describes what the bundle holds
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), "patchsync-bundle-config.json");
+            await BundleService.ExtractAsync(dlg.FileName, "config.json", tmp);
+            var parsed = AppConfig.Parse(File.ReadAllText(tmp)); File.Delete(tmp);
+            if (parsed is not null) { _config.Targets = parsed.Targets; _config.Save(ConfigPath); }
+        }
+        ReloadRows(); RefreshAvStatus();
+        if (r.Problems.Count > 0) MessageBox.Show($"{r.Problems.Count} file(s) did not import cleanly (see the log). Do not use them; make the bundle again or copy it again.", "Import bundle", MessageBoxButton.OK, MessageBoxImage.Warning);
+
+        if (!LocalAv.Installed && LocalAv.RepoIsNewer(RepositoryPath)
+            && MessageBox.Show("ClamAV is not installed on this PC yet. Install it now from the repository?\n\nThis is the one thing installed without a scan first, because there is nothing to scan with yet. Its download was hash-checked on the connected PC and again on import.", "Install ClamAV", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            await InstallAvAsync();
+        else if (LocalAv.Installed && LocalAv.RepoIsNewer(RepositoryPath))
+            Append("The repository holds a newer ClamAV or newer virus databases. They are installed after the scan, once the new files have been scanned.");
+
+        if (Version.TryParse(r.Info.PatchSyncVersion, out var theirs) && theirs > Updater.Current && r.HasExe
+            && MessageBox.Show($"The bundle carries PatchSync {theirs}; this PC runs {Updater.Current}.\n\nInstall the newer version and restart?", "PatchSync", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+        {
+            var exe = Path.Combine(Path.GetTempPath(), "PatchSync-bundle", "PatchSync.exe");
+            await BundleService.ExtractAsync(dlg.FileName, "PatchSync.exe", exe);
+            var code = AppPaths.Kind == InstallKind.Machine ? Installer.RunElevatedExe(exe, "--install-machine --airgap") : null;
+            if (code == 0) { Process.Start(new ProcessStartInfo(Path.Combine(AppPaths.MachineInstallDir, "PatchSync.exe")) { UseShellExecute = true }); Application.Current.Shutdown(); }
+            else Append("PatchSync was not upgraded (it needs to be installed for all users, and the administrator prompt accepted).");
+        }
+    }
+
+    void ReloadRows()
+    {
+        Rows.Clear();
+        foreach (var t in _config.Targets) { var row = PatchRow.From(t); Rows.Add(row); WatchEnabled(row); }
+        foreach (var r in Rows.ToList()) { _service.LoadOffline(r); if (_service.FindEntry(r) is null) Rows.Remove(r); }
+        SortRows();
+        NextText = AirGapSummary();
+    }
+
+    /// <summary>Installs or upgrades PatchSync's own ClamAV from the repository (no administrator rights needed).</summary>
+    async Task<bool> InstallAvAsync()
+    {
+        try { await LocalAv.InstallFromRepoAsync(RepositoryPath, Append); return true; }
+        catch (Exception ex) { Append("ClamAV install failed: " + ex.Message); MessageBox.Show(ex.Message, "Install ClamAV", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
+        finally { RefreshAvStatus(); _installAv?.Refresh(); }
+    }
+
+    // ---- Status lines at the top of the list: is ClamAV / Defender up to date on this PC ----
+    static System.Windows.Media.Brush Light(string hex) { var b = (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(hex)!; b.Freeze(); return b; }
+    static readonly System.Windows.Media.Brush LGreen = Light("#2E9E5B"), LAmber = Light("#E0A100"), LRed = Light("#D14343"), LGrey = Light("#8A8F98");
+    string _clamText = "", _defText = ""; System.Windows.Media.Brush _clamBrush = LGrey, _defBrush = LGrey;
+    public string ClamStatusText { get => _clamText; private set => Set(ref _clamText, value); }
+    public System.Windows.Media.Brush ClamBrush { get => _clamBrush; private set => Set(ref _clamBrush, value); }
+    public string DefenderStatusText { get => _defText; private set => Set(ref _defText, value); }
+    public System.Windows.Media.Brush DefenderBrush { get => _defBrush; private set => Set(ref _defBrush, value); }
+
+    void RefreshAvStatus()
+    {
+        // ClamAV
+        if (!LocalAv.Installed) { ClamBrush = LRed; ClamStatusText = "ClamAV is not installed on this PC (Install ClamAV, from the repository)"; }
+        else
+        {
+            var d = LocalAv.DbDate(LocalAv.DbDir)!.Value; var age = (DateTime.Now - d).Days;
+            var head = $"ClamAV {LocalAv.InstalledVersion}, virus databases dated {d:d MMM yyyy}";
+            if (LocalAv.RepoIsNewer(RepositoryPath)) { ClamBrush = LAmber; ClamStatusText = head + " - a newer ClamAV is in the repository; it is installed after the next scan"; }
+            else if (age > LocalAv.Grace.Days) { ClamBrush = LAmber; ClamStatusText = head + $" - {age} days old; bring in a new bundle"; }
+            else { ClamBrush = LGreen; ClamStatusText = head + " - up to date"; }
+        }
+        // Defender
+        var inst = LocalDefender.Installed(); var repo = LocalDefender.RepoVersion(RepositoryPath);
+        if (inst is null) { DefenderBrush = LGrey; DefenderStatusText = "Microsoft Defender definitions: not found on this PC" + (repo is not null ? $" (repository holds {repo})" : ""); }
+        else
+        {
+            var head = $"Microsoft Defender definitions {inst.Value.Version}" + (inst.Value.Applied is { } a ? $", updated {a:d MMM yyyy}" : "");
+            if (repo is not null && repo > inst.Value.Version) { DefenderBrush = LAmber; DefenderStatusText = head + $" - {repo} is in the repository (Install Defender update)"; }
+            else if (repo is null && inst.Value.Applied is { } ap && (DateTime.Now - ap).Days > LocalAv.Grace.Days) { DefenderBrush = LAmber; DefenderStatusText = head + " - more than a week old; bring in a new bundle"; }
+            else { DefenderBrush = LGreen; DefenderStatusText = head + (repo is null ? "" : " - up to date"); }
+        }
+        _installDef?.Refresh();
+    }
+
+    AsyncCommand? _installDef;
+    public ICommand InstallDefenderCommand { get; private set; } = null!;
+
+    async Task InstallDefender(CancellationToken ct)
+    {
+        var row = Rows.FirstOrDefault(r => r.Name.Equals("Defender-Definitions", StringComparison.OrdinalIgnoreCase));
+        if (row is not null && row.Scan != "Clean")
+        {
+            MessageBox.Show("Scan the repository first: the Defender definitions file has not been scanned clean yet, so it is not installed.", "Install Defender update", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var repo = LocalDefender.RepoVersion(RepositoryPath);
+        if (MessageBox.Show($"Install Microsoft Defender definitions {repo} from the repository?\n\nWindows asks for administrator approval.", "Install Defender update", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        Append($"Installing the Defender definitions {repo} ...");
+        var code = await LocalDefender.InstallAsync(RepositoryPath);
+        RefreshAvStatus();
+        var now = LocalDefender.Installed();
+        Append(code is null ? "The administrator prompt was declined; nothing was installed."
+            : now is { } n && repo is not null && n.Version >= repo ? $"Defender definitions are now {n.Version}."
+            : $"The definitions installer finished (exit code {code}), but Windows still reports {now?.Version.ToString() ?? "no version"}.");
+    }
+
+    /// <summary>Scanning is refused when the virus databases are more than a week older than the newest file to scan.</summary>
+    async Task<bool> DatabasesFreshEnough()
+    {
+        if (!LocalAv.Installed)
+        {
+            if (MessageBox.Show("ClamAV is not installed on this PC yet. Install it from the repository now?", "Scan", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return false;
+            if (!await InstallAvAsync() || !LocalAv.Installed) return false;
+        }
+        DateTime? newest = null;
+        foreach (var r in Rows.Where(r => !r.IsClam))
+            if (_service.FindEntry(r) is { } f && DateTime.TryParse(f.Entry.Downloaded, out var d) && (newest is null || d > newest)) newest = d;
+        var dbDate = LocalAv.DbDate(LocalAv.DbDir)!.Value;
+        if (newest is null || newest.Value - dbDate <= LocalAv.Grace) return true;
+
+        var msg = $"The ClamAV virus databases on this PC are dated {dbDate:d MMM yyyy}, more than a week older than the newest file in the repository (downloaded {newest:d MMM yyyy}).\n\nUpgrade ClamAV first.";
+        var repoDb = LocalAv.DbDate(LocalAv.RepoDbDir(RepositoryPath));
+        if (repoDb is not null && repoDb > dbDate)
+        {
+            if (MessageBox.Show(msg + $"\n\nThe repository holds databases dated {repoDb:d MMM yyyy}. Install them now?", "Scan", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return false;
+            if (!await InstallAvAsync()) return false;
+            dbDate = LocalAv.DbDate(LocalAv.DbDir)!.Value;
+            if (newest.Value - dbDate <= LocalAv.Grace) return true;
+        }
+        MessageBox.Show(msg + "\n\nThe databases in the repository are not new enough either. Update ClamAV-Databases on the connected PC and make a new transfer bundle.", "Scan", MessageBoxButton.OK, MessageBoxImage.Warning);
+        return false;
+    }
+
+    async Task ScanAll(CancellationToken ct)
+    {
+        if (!await DatabasesFreshEnough()) return;
+        Append($"Scanning with {LocalAv.Describe()} ...");
+        var list = Rows.Where(r => !r.IsClam && _service.ScanFolder(r) is not null).ToList();
+        var folders = new List<string>(); int clean = 0, bad = 0;
+        foreach (var r in list)
+        {
+            var folder = _service.ScanFolder(r)!;
+            if (Directory.Exists(folder)) { if (!folders.Contains(folder, StringComparer.OrdinalIgnoreCase)) folders.Add(folder); }
+            r.StatusText = "Scanning ..."; r.IsActive = true;
+        }
+        Append($"One scan over {folders.Count} folders; loading the virus databases takes a minute or two first ...");
+        Dictionary<string, LocalAv.ScanResult> results;
+        try { results = folders.Count == 0 ? new() : await LocalAv.ScanAsync(folders, Append, ct); }
+        finally { foreach (var r in list) r.IsActive = false; }
+        foreach (var r in list)
+        {
+            var folder = _service.ScanFolder(r)!;
+            var res = results.TryGetValue(folder, out var x) ? x : new LocalAv.ScanResult(false, true, "The files are missing from the repository");
+            _service.RecordScan(r, res);
+            if (r.Scan == "Clean") clean++; else bad++;
+            r.StatusText = r.Scan == "Clean" ? "Scanned: clean" : "Scanned: PROBLEM (see the log)";
+        }
+        Append(bad == 0 ? $"Scan finished: all {clean} packages are clean." : $"Scan finished: {bad} package(s) with a problem, {clean} clean. Do not use the red ones.");
+
+        // The new ClamAV and databases came in with this repository and have just been scanned: now bring the installed ones up to date.
+        if (LocalAv.RepoIsNewer(RepositoryPath))
+        {
+            var zipRow = Rows.FirstOrDefault(r => r.Name.Equals("ClamAV-Windows", StringComparison.OrdinalIgnoreCase));
+            var programNew = LocalAv.RepoZip(RepositoryPath) is { } z && Version.TryParse(LocalAv.InstalledVersion, out var have) && LocalAv.VersionOf(z) > have;
+            if (programNew && zipRow is not null && zipRow.Scan != "Clean")
+                Append("The new ClamAV program in the repository did not scan clean, so the installed ClamAV was NOT upgraded.");
+            else { Append("Updating the installed ClamAV from the repository ..."); await InstallAvAsync(); }
+        }
+        RefreshAvStatus();
+        if (LocalDefender.RepoIsNewer(RepositoryPath)) Append("The repository holds newer Defender definitions: use Install Defender update.");
     }
 
     bool _bulk;
@@ -374,6 +591,7 @@ public sealed class MainViewModel : Observable
     /// <summary>Saves the package list if anything in it changed since the last save (edits in the details form, Type, config.xml name ...).</summary>
     public void SaveIfChanged()
     {
+        if (IsAirGapped) return;   // the list on the air-gapped PC comes from the bundle; nothing is edited here
         try
         {
             var now = Snapshot();

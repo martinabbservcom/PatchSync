@@ -125,6 +125,67 @@ public sealed class PatchService
         catch (Exception ex) { entry.IntegrityNote = "Integrity check could not run: " + ex.Message; }
     }
 
+    // ---- Air-gapped side: no network, just what the imported bundle left in the repository ----
+    /// <summary>The manifest folder and entry for a row: the newest month that has it (catalog rows), or Latest.</summary>
+    public (string Dir, ManifestEntry Entry)? FindEntry(PatchRow row)
+    {
+        var dirs = new List<string>();
+        if (row.IsCatalog && Directory.Exists(RepositoryPath))
+            dirs.AddRange(Directory.GetDirectories(RepositoryPath).Where(d => Regex.IsMatch(Path.GetFileName(d), @"^\d{4}-\d{2}$")).OrderByDescending(d => d));
+        else dirs.Add(DirectDir);
+        foreach (var d in dirs)
+            if (Manifest.Load(d).Entries.TryGetValue(row.Name, out var e)) return (d, e);
+        return null;
+    }
+
+    /// <summary>Fills a row from the repository alone (hash result, scan result, size), for air-gapped mode.</summary>
+    public void LoadOffline(PatchRow row)
+    {
+        var f = FindEntry(row);
+        ShowIntegrity(row, f?.Entry);
+        ShowScan(row, f?.Entry);
+        if (f is null) { row.Status = PatchStatus.Unchecked; row.StatusText = "Not in the repository"; return; }
+        var e = f.Value.Entry;
+        row.RepoKb = e.KB; row.Size = DirectClient.FormatSize(e.Files.Sum(x => x.Bytes)); row.LatestTitle = e.Title;
+        row.Status = PatchStatus.UpToDate;
+        row.StatusText = DateTime.TryParse(e.Downloaded, out var when) ? $"In the repository (downloaded {when:yyyy-MM-dd})" : "In the repository";
+    }
+
+    static void ShowScan(PatchRow row, ManifestEntry? e)
+    {
+        if (row.IsClam) { row.Scan = "NA"; row.ScanText = "Virus databases are data files and are not scanned"; return; }
+        if (e is null) { row.Scan = ""; row.ScanText = "Not in the repository"; return; }
+        row.Scan = e.Scan;
+        row.ScanText = e.Scan.Length == 0 ? "Not scanned yet"
+            : $"{(e.Scan == "Clean" ? "Clean" : e.Scan == "Infected" ? "PROBLEM FOUND" : "Could not be scanned")}: {e.ScanNote}  ({e.ScannedAt} by {e.ScannedBy}; {e.ScanEngine})";
+    }
+
+    /// <summary>The folder a row's files are in (for scanning), or null if the row has nothing in the repository.</summary>
+    public string? ScanFolder(PatchRow row)
+    {
+        var f = FindEntry(row);
+        return f is null ? null : Path.Combine(f.Value.Dir, string.IsNullOrWhiteSpace(f.Value.Entry.Folder) ? row.Name : f.Value.Entry.Folder);
+    }
+
+    /// <summary>Records a scan result for one row: who did it, when, with what, and the result (in the manifest, the scan log and the light).</summary>
+    public void RecordScan(PatchRow row, LocalAv.ScanResult res)
+    {
+        var f = FindEntry(row);
+        if (f is null) return;
+        var dir = f.Value.Dir;
+        var m = Manifest.Load(dir);
+        if (m.Entries.TryGetValue(row.Name, out var e))
+        {
+            e.Scan = res.Error ? "Error" : res.Clean ? "Clean" : "Infected"; e.ScanNote = res.Note;
+            e.ScannedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"); e.ScannedBy = $"{Environment.UserDomainName}\\{Environment.UserName} on {Environment.MachineName}";
+            e.ScanEngine = $"ClamAV {LocalAv.InstalledVersion}, databases {LocalAv.DbDate(LocalAv.DbDir):yyyy-MM-dd}";
+            m.Save(dir);
+            ShowScan(row, e);
+            try { File.AppendAllText(AppPaths.DataPath("ScanLog.txt"), $"{e.ScannedAt}\t{e.ScannedBy}\t{row.Name}\t{e.Scan}\t{e.ScanNote}\t{e.ScanEngine}{Environment.NewLine}"); } catch { }
+        }
+        Log($"[{row.Name}] scan: {(res.Error ? "ERROR" : res.Clean ? "clean" : "PROBLEM FOUND")} - {res.Note}");
+    }
+
     /// <summary>Shows the stored integrity result on a row without any network access (used at startup).</summary>
     public void LoadIntegrity(PatchRow row, string month)
     {

@@ -15,20 +15,24 @@
             adds a Start menu shortcut, and keeps its settings and updates in one place. Your existing config and branding files next to this copy are carried over.
         </TextBlock>
 
-        <Button Click="CurrentUser_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="14,10" Margin="0,0,0,8" Style="{StaticResource PrimaryButton}">
+        <Button Click="AllUsers_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="14,10" Margin="0,0,0,8" Style="{StaticResource PrimaryButton}">
             <StackPanel>
-                <TextBlock Text="Install for me only (recommended)" FontWeight="SemiBold"/>
-                <TextBlock x:Name="UserPath" FontWeight="Normal" FontSize="12"/>
-                <TextBlock Text="No administrator rights needed. Updates install themselves." FontWeight="Normal" FontSize="12"/>
+                <TextBlock Text="Install for all users on this PC (recommended)" FontWeight="SemiBold"/>
+                <TextBlock x:Name="MachinePath" FontWeight="Normal" FontSize="12"/>
+                <TextBlock Text="Asks for administrator approval. Settings and the repository go in C:\ProgramData\PatchSync." FontWeight="Normal" FontSize="12"/>
             </StackPanel>
         </Button>
-        <Button Click="AllUsers_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="14,10" Margin="0,0,0,8">
+        <Button Click="CurrentUser_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="14,10" Margin="0,0,0,8">
             <StackPanel>
-                <TextBlock Text="Install for all users on this PC" FontWeight="SemiBold"/>
-                <TextBlock x:Name="MachinePath" FontWeight="Normal" FontSize="12" Opacity="0.85"/>
-                <TextBlock Text="Asks for administrator approval. Settings and the repository go in C:\ProgramData\PatchSync." FontWeight="Normal" FontSize="12" Opacity="0.85"/>
+                <TextBlock Text="Install for me only" FontWeight="SemiBold"/>
+                <TextBlock x:Name="UserPath" FontWeight="Normal" FontSize="12" Opacity="0.85"/>
+                <TextBlock Text="No administrator rights needed. Updates install themselves." FontWeight="Normal" FontSize="12" Opacity="0.85"/>
             </StackPanel>
         </Button>
+        <CheckBox x:Name="AirGapBox" Margin="0,2,0,12" VerticalContentAlignment="Top"
+                  >
+            <TextBlock TextWrapping="Wrap" Text="This PC is air-gapped (the sheep-dip machine). Remove everything that needs the internet; the repository comes in as a transfer bundle."/>
+        </CheckBox>
         <Button Click="Here_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="14,10" Margin="0,0,0,12">
             <StackPanel>
                 <TextBlock Text="Just run it from here" FontWeight="SemiBold"/>

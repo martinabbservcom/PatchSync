@@ -56,7 +56,8 @@
                     <TextBlock Text="{Binding UpdateText}" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource AccentColor2Brush}"/>
                     <Button Content="Install update" Command="{Binding InstallUpdateCommand}" Style="{StaticResource PrimaryButton}"
                             Visibility="{Binding UpdateAvailable, Converter={StaticResource BoolToVis}}"/>
-                    <Button Content="Check app update" Command="{Binding CheckAppUpdateCommand}" Style="{StaticResource GhostButton}"/>
+                    <Button Content="Check app update" Command="{Binding CheckAppUpdateCommand}" Style="{StaticResource GhostButton}"
+                            Visibility="{Binding IsNotAirGapped, Converter={StaticResource BoolToVis}}"/>
                     <Button Content="{Binding ThemeButtonText}" Command="{Binding ToggleThemeCommand}" Style="{StaticResource GhostButton}"/>
                     <Button Content="Help" Click="Help_Click" Style="{StaticResource GhostButton}"/>
                     <Button Content="About" Click="About_Click" Style="{StaticResource GhostButton}" Margin="0"/>
@@ -87,7 +88,21 @@
             </Grid.RowDefinitions>
 
             <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0,0,0,12">
-                <TextBlock Text="{Binding NextText}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                <Grid>
+                    <TextBlock Text="{Binding NextText}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+                               Visibility="{Binding IsNotAirGapped, Converter={StaticResource BoolToVis}}"/>
+                    <!-- air-gapped PC: is the AV on this PC up to date -->
+                    <StackPanel Visibility="{Binding IsAirGapped, Converter={StaticResource BoolToVis}}">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <Ellipse Width="16" Height="16" Fill="{Binding ClamBrush}" Stroke="#55000000" StrokeThickness="1" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding ClamStatusText}" Margin="10,0,0,0" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="16" Height="16" Fill="{Binding DefenderBrush}" Stroke="#55000000" StrokeThickness="1" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding DefenderStatusText}" Margin="10,0,0,0" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
             </Border>
 
             <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,12">
@@ -97,14 +112,25 @@
                         <Button DockPanel.Dock="Right" Content="Open" Command="{Binding OpenRepoCommand}" Margin="10,0,0,0"/>
                         <TextBox Text="{Binding RepositoryPath, UpdateSourceTrigger=LostFocus}" Style="{StaticResource FieldTextBox}"/>
                     </DockPanel>
-                    <StackPanel Orientation="Horizontal">
+                    <!-- connected PC -->
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsNotAirGapped, Converter={StaticResource BoolToVis}}">
                         <Button Content="Check for updates" Command="{Binding CheckCommand}" Style="{StaticResource PrimaryButton}"/>
                         <Button Content="{Binding DownloadButtonText}" Command="{Binding DownloadOutdatedCommand}" Style="{StaticResource PrimaryButton}"/>
+                        <Button Content="Export transfer bundle" Command="{Binding ExportBundleCommand}"
+                                ToolTip="Zips the repository, the package list and a copy of PatchSync into one file to carry to the air-gapped PC."/>
                         <Button Content="Export to PDQ" Command="{Binding ExportPdqCommand}"/>
                         <Rectangle Width="1" Fill="{DynamicResource CardBorderBrush}" Margin="6,2,14,2"/>
                         <Button Content="Add package" Command="{Binding AddCommand}"/>
                         <Button Content="Remove" Command="{Binding RemoveCommand}"/>
                         <Button Content="Save list" Command="{Binding SaveCommand}"/>
+                    </StackPanel>
+                    <!-- air-gapped PC: only what works without a network -->
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsAirGapped, Converter={StaticResource BoolToVis}}">
+                        <Button Content="Import transfer bundle" Command="{Binding ImportBundleCommand}" Style="{StaticResource PrimaryButton}"/>
+                        <Button Content="Install ClamAV" Command="{Binding InstallAvCommand}"/>
+                        <Button Content="Install Defender update" Command="{Binding InstallDefenderCommand}"/>
+                        <Button Content="Scan" Command="{Binding ScanCommand}" Style="{StaticResource PrimaryButton}"/>
+                        <Button Content="Export to PDQ" Command="{Binding ExportPdqCommand}"/>
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -132,7 +158,7 @@
                         </Style>
                     </DataGrid.RowStyle>
                     <DataGrid.Columns>
-                        <DataGridTemplateColumn Width="66" MinWidth="66">
+                        <DataGridTemplateColumn x:Name="OnCol" Width="66" MinWidth="66">
                             <DataGridTemplateColumn.Header>
                                 <CheckBox x:Name="AllBox" Content="On" Click="AllBox_Click" VerticalContentAlignment="Center"
                                           ToolTip="Tick all rows, or untick them all."/>
@@ -144,7 +170,7 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTemplateColumn Width="78" MinWidth="78" IsReadOnly="True">
+                        <DataGridTemplateColumn x:Name="UpToDateCol" Width="78" MinWidth="78" IsReadOnly="True">
                             <DataGridTemplateColumn.Header>
                                 <TextBlock Text="Up To Date" FontSize="11" ToolTip="Green: up to date. Amber: a new or newer version is available. Red: failed. Grey: not checked yet."/>
                             </DataGridTemplateColumn.Header>
@@ -216,7 +242,31 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTemplateColumn Header="" Width="44" MinWidth="44" IsReadOnly="True">
+                        <DataGridTemplateColumn x:Name="ScanCol" Width="84" MinWidth="84" IsReadOnly="True" Visibility="Collapsed">
+                            <DataGridTemplateColumn.Header>
+                                <TextBlock Text="Scanned" FontSize="11" ToolTip="Green: scanned with ClamAV and clean. Red: a threat was found, or the files could not be scanned. Grey: not scanned yet (every import resets this)."/>
+                            </DataGridTemplateColumn.Header>
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Grid Width="20" Height="20" HorizontalAlignment="Center" ToolTip="{Binding ScanText}">
+                                        <Ellipse Fill="{Binding ScanBrush}" Stroke="#55000000" StrokeThickness="1">
+                                            <Ellipse.Effect>
+                                                <DropShadowEffect BlurRadius="5" ShadowDepth="1.5" Direction="270" Opacity="0.4" Color="#0a1f44"/>
+                                            </Ellipse.Effect>
+                                        </Ellipse>
+                                        <Ellipse Width="12" Height="8" VerticalAlignment="Top" Margin="0,2,0,0" IsHitTestVisible="False">
+                                            <Ellipse.Fill>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                    <GradientStop Color="#D0FFFFFF" Offset="0"/>
+                                                    <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                                </LinearGradientBrush>
+                                            </Ellipse.Fill>
+                                        </Ellipse>
+                                    </Grid>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn x:Name="DownloadCol" Header="" Width="44" MinWidth="44" IsReadOnly="True">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <!-- one-off download of this package, after a confirmation -->
@@ -244,7 +294,7 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTextColumn Header="Latest" Binding="{Binding LatestKb}" IsReadOnly="True" Width="170" MinWidth="100"/>
+                        <DataGridTextColumn x:Name="LatestCol" Header="Latest" Binding="{Binding LatestKb}" IsReadOnly="True" Width="170" MinWidth="100"/>
                     </DataGrid.Columns>
                 </DataGrid>
             </Border>
@@ -253,7 +303,7 @@
 
             <!-- Bottom panel: package editor and log -->
             <TabControl Grid.Row="4" SelectedIndex="{Binding BottomTab, Mode=TwoWay}">
-                <TabItem Header="Package details">
+                <TabItem x:Name="DetailsTab" Header="Package details">
                     <Border Style="{StaticResource Card}" Padding="16,14">
                         <Grid>
                             <TextBlock Text="Select a package in the list above to edit it here. Changes are kept when you click Save list."

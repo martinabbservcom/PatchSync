@@ -8,6 +8,7 @@ public partial class InstallWindow : Window
 {
     public InstallChoice Choice { get; private set; } = InstallChoice.RunFromHere;
     public bool DontAskAgain => DontAsk.IsChecked == true;
+    public bool AirGapped => AirGapBox.IsChecked == true;
 
     public InstallWindow()
     {
@@ -17,6 +18,7 @@ public partial class InstallWindow : Window
         Heading.Text = "Install " + Branding.ProductName + "?";
         UserPath.Text = AppPaths.UserInstallDir;
         MachinePath.Text = AppPaths.MachineInstallDir;
+        AirGapBox.IsChecked = File.Exists(Path.Combine(AppPaths.ExeDir, "airgap.txt"));   // a transfer bundle carries the marker
     }
 
     void CurrentUser_Click(object sender, RoutedEventArgs e) { Choice = InstallChoice.CurrentUser; Close(); }

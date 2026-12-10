@@ -14,10 +14,10 @@ public partial class App : Application
         try
         {
             string? installed = null;
-            if (dlg.Choice == InstallChoice.CurrentUser) installed = Installer.InstallForUser();
+            if (dlg.Choice == InstallChoice.CurrentUser) installed = Installer.InstallForUser(dlg.AirGapped);
             else if (dlg.Choice == InstallChoice.AllUsers)
             {
-                var code = Installer.RunElevated("--install-machine");
+                var code = Installer.RunElevated(dlg.AirGapped ? "--install-machine --airgap" : "--install-machine");
                 if (code == 0) installed = Path.Combine(AppPaths.MachineInstallDir, "PatchSync.exe");
                 else MessageBox.Show(code is null ? "The install was cancelled, so PatchSync will run from here." : "The all-users install failed, so PatchSync will run from here. Details: %TEMP%\\PatchSync-install.log", "Install PatchSync");
             }
@@ -37,8 +37,10 @@ public partial class App : Application
         ThemeManager.Initialize();
         Branding.Load();
         Updater.CleanupOld();
-        if (e.Args.Contains("--install-machine")) { Shutdown(Installer.InstallForAllUsers()); return; }
+        if (e.Args.Contains("--install-machine")) { Shutdown(Installer.InstallForAllUsers(e.Args.Contains("--airgap"))); return; }
         if (e.Args.Contains("--uninstall")) { Shutdown(Installer.Uninstall()); return; }
+        if (AppPaths.AirGapped && (e.Args.Contains("--update") || e.Args.Contains("--update-and-restart") || e.Args.Contains("--check") || e.Args.Contains("--auto")))
+        { Shutdown(2); return; }   // air-gapped: nothing here may touch the network
         if (e.Args.Contains("--update-and-restart"))
         {
             await MainViewModel.RunUpdateAsync();

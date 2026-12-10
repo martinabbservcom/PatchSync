@@ -22,6 +22,17 @@ public partial class MainWindow : Window
             if (Branding.Logo is not null) Icon = Branding.Logo;
         }
         Title += $"  v{Updater.Current}";
+        if (AppPaths.AirGapped) ApplyAirGap(vm); else ScanCol.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>Air-gapped PC: take out everything that needs the internet or edits the package list, and show the Scanned light.</summary>
+    void ApplyAirGap(MainViewModel vm)
+    {
+        OnCol.Visibility = UpToDateCol.Visibility = DownloadCol.Visibility = LatestCol.Visibility = Visibility.Collapsed;
+        ScanCol.Visibility = Visibility.Visible;
+        DetailsTab.Visibility = Visibility.Collapsed;
+        vm.BottomTab = 1;
+        Title += "  (air-gapped)";
     }
 
     // The Go button next to a link: opens it in the default browser (web addresses only).
