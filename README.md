@@ -217,3 +217,7 @@ On first launch a downloaded copy offers to install itself: for the current user
 
 - **Importing a bundle is recorded at once.** Import transfer bundle now asks for your name and what the bundle is for, and writes its own line to the permanent File imports log as soon as the import finishes (marked not scanned yet), with the full import log in its notes.
 - **Then it offers to scan.** The scan asks again with your name filled in and adds a second line that points back to the import.
+
+## What's new in 1.8.10
+
+- **Next-step guide on the connected PC.** Only one button is highlighted at a time: Check for updates when you first open the program, then Download all outdated if anything is out of date, then Export transfer bundle once the repository is up to date.

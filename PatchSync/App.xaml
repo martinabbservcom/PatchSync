@@ -106,6 +106,27 @@
                 </Setter>
             </Style>
 
+            <!-- Next-step guide: plain until its Tag is true, then it looks like a Primary button -->
+            <Style x:Key="StepButton" TargetType="Button" BasedOn="{StaticResource BtnBase}">
+                <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+                <Setter Property="Background" Value="{DynamicResource ButtonBackground}"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
+                        <Setter Property="Background">
+                            <Setter.Value>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="{DynamicResource AccentLightColor}" Offset="0"/>
+                                    <GradientStop Color="{DynamicResource AccentColor}" Offset="0.5"/>
+                                    <GradientStop Color="{DynamicResource AccentDeepColor}" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Setter.Value>
+                        </Setter>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
             <!-- Ghost: for the dark header -->
             <Style x:Key="GhostButton" TargetType="Button" BasedOn="{StaticResource BtnBase}">
                 <Setter Property="Foreground" Value="#CFE3FF"/>

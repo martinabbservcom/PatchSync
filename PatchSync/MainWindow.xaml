@@ -114,9 +114,10 @@
                     </DockPanel>
                     <!-- connected PC -->
                     <StackPanel Orientation="Horizontal" Visibility="{Binding IsNotAirGapped, Converter={StaticResource BoolToVis}}">
-                        <Button Content="Check for updates" Command="{Binding CheckCommand}" Style="{StaticResource PrimaryButton}"/>
-                        <Button Content="{Binding DownloadButtonText}" Command="{Binding DownloadOutdatedCommand}" Style="{StaticResource PrimaryButton}"/>
+                        <Button Content="Check for updates" Command="{Binding CheckCommand}" Style="{StaticResource StepButton}" Tag="{Binding HighlightCheck}"/>
+                        <Button Content="{Binding DownloadButtonText}" Command="{Binding DownloadOutdatedCommand}" Style="{StaticResource StepButton}" Tag="{Binding HighlightDownload}"/>
                         <Button Content="Export transfer bundle" Command="{Binding ExportBundleCommand}"
+                                Style="{StaticResource StepButton}" Tag="{Binding HighlightExport}"
                                 ToolTip="Zips the repository, the package list and a copy of PatchSync into one file to carry to the air-gapped PC."/>
                         <Button Content="Export to PDQ" Command="{Binding ExportPdqCommand}"/>
                         <Rectangle Width="1" Fill="{DynamicResource CardBorderBrush}" Margin="6,2,14,2"/>

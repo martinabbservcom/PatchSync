@@ -219,6 +219,14 @@ public sealed class MainViewModel : Observable
     /// <summary>True while a check or download is running and can be stopped.</summary>
     public bool CanStop { get => _canStop; private set { if (Set(ref _canStop, value)) Raise(nameof(DownloadButtonText)); } }
     bool _canStop;
+    // Guide for the connected PC: highlight only the next step (check, then download what is outdated, then export).
+    IEnumerable<PatchRow> Active => Rows.Where(r => r.Enabled);
+    bool NeedsCheck => !Active.Any() || Active.Any(r => r.Status == PatchStatus.Unchecked);
+    bool NeedsDownload => Active.Any(r => r.Status == PatchStatus.UpdateAvailable);
+    public bool HighlightCheck => NeedsCheck;
+    public bool HighlightDownload => !NeedsCheck && NeedsDownload;
+    public bool HighlightExport => !NeedsCheck && !NeedsDownload;
+    void RaiseSteps() { Raise(nameof(HighlightCheck)); Raise(nameof(HighlightDownload)); Raise(nameof(HighlightExport)); }
     public string DownloadButtonText => CanStop ? "Stop" : "Download all outdated";
 
     async Task Run(Func<CancellationToken, Task> work, bool showLog = true)
@@ -871,7 +879,9 @@ public sealed class MainViewModel : Observable
     // Ticking or unticking On saves the list straight away; unticking a row that has files offers to delete them.
     void WatchEnabled(PatchRow row) => row.PropertyChanged += (_, e) =>
     {
+        if (e.PropertyName == nameof(PatchRow.Status)) { RaiseSteps(); return; }
         if (e.PropertyName != nameof(PatchRow.Enabled)) return;
+        RaiseSteps();
         EnabledSummaryChanged?.Invoke();
         if (_bulk) return;      // Tick all / untick all: saved once at the end, no question per row
         SaveIfChanged();
