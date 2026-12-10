@@ -508,7 +508,8 @@ public sealed class MainViewModel : Observable
                     foreach (var r in rows)
                     {
                         r.Progress = sp.FolderTotal == 0 ? 100 : sp.FolderDone * 100.0 / sp.FolderTotal;
-                        r.StatusText = $"Scanning: file {sp.FolderDone} of {sp.FolderTotal}  ({DirectClient.FormatSize(sp.BytesDone)} of {DirectClient.FormatSize(sp.BytesTotal)})";
+                        r.StatusText = sp.Current.StartsWith("Microsoft Defender") ? $"Over 2 GB: {sp.Current} (this can take a while) ..."
+                            : $"Scanning: file {sp.FolderDone} of {sp.FolderTotal}  ({DirectClient.FormatSize(sp.BytesDone)} of {DirectClient.FormatSize(sp.BytesTotal)})";
                     }
                     if (DateTime.Now - lastLog > TimeSpan.FromSeconds(60))
                     { lastLog = DateTime.Now; Append($"  {label}: {sp.BytesDone * 100 / Math.Max(1, sp.BytesTotal)}%  ({DateTime.Now - t0:h\\:mm\\:ss} so far, now at {sp.Current})"); }

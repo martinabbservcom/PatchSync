@@ -40,6 +40,10 @@ A file that could not be checked (a password-protected or damaged zip, an encryp
 
 **Password-protected zips.** PatchSync cannot open a zip that needs a password, and ClamAV cannot look inside one either. Every locked file in it is listed as Not checked with the note "Password-protected", the import result is Warning, and the row is amber. It is never shown as Clean, because nothing was checked. To have its contents scanned, ask the sender for an unlocked copy (or unlock it on a PC you trust) and import that instead.
 
+**Files over 2 GB.** ClamAV for Windows cannot scan a file bigger than about 2 GB (a Windows cumulative update, for example). PatchSync skips it in ClamAV and has **Microsoft Defender** scan it instead, so a big update is still checked and the rest of the package is scanned by ClamAV as normal. The scan note says which files Defender checked. Defender only reports: nothing is removed or quarantined. If Defender cannot scan the file either, the row shows Not fully checked with the reason.
+
+**Not fully checked (amber).** ClamAV sometimes cannot look at everything in a file: archives nested deeper than its limit, a locked file, too many files, or running out of time. That is not a virus detection. The row is amber with the reason, ClamAV found nothing in what it could scan, and it is for you to decide whether to use the package. A real detection is red.
+
 The import log cannot be edited or deleted from PatchSync. It is kept in the `ImportLog` folder in PatchSync's data folder, which an upgrade never touches. Do not delete that folder or its `log.key` file: the records cannot be read without the key.
 
 - **One log per month.** The list shows the current month and starts empty each new month. The **Month** box opens any earlier month's log (view only). A new import always goes into the current month and carries on from the last record, including across the month change.

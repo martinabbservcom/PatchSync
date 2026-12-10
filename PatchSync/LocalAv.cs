@@ -202,16 +202,25 @@ public static class LocalAv
     /// Scans several folders in one clamscan run (loading the signature databases takes a minute, so once is much quicker than per package)
     /// and sorts what it reports back to the folder each file was in.
     /// </summary>
+    /// <summary>Files bigger than this are not given to ClamAV: on Windows it cannot read the properties of files over about 4 GB ("Can't fstat descriptor"),
+    /// which makes clamscan fail for the whole run, and it will not scan past 2 GB anyway. They are reported as "not fully checked" instead.</summary>
+    const long MaxClamBytes = 2047L * 1024 * 1024;
+
+    // POSIX extended regex escaping for clamscan's --exclude
+    static string ExcludeRegex(string path) => "^" + Regex.Replace(path, @"([\\.^$*+?()\[\]{}|])", @"\$1") + "$";
+
     public sealed record ScanProgress(string Folder, int FolderDone, int FolderTotal, int Done, int Total, long BytesDone, long BytesTotal, string Current);
 
     public static async Task<Dictionary<string, ScanResult>> ScanAsync(IReadOnlyList<string> folders, Action<string> log, Action<ScanProgress>? progress, CancellationToken ct)
     {
         // what is on disk, so progress can be shown as files and bytes done (clamscan lists one line per top-level file)
+        // one spelling of each folder (full path, backslashes) is used for enumerating, for clamscan and for matching what it prints
+        var roots = folders.ToDictionary(f => f, f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f)), StringComparer.OrdinalIgnoreCase);
         var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         var folderTotal = folders.ToDictionary(f => f, f => 0, StringComparer.OrdinalIgnoreCase);
         var folderDone = folders.ToDictionary(f => f, f => 0, StringComparer.OrdinalIgnoreCase);
         foreach (var f in folders.Where(Directory.Exists))
-            foreach (var file in Directory.EnumerateFiles(f, "*", SearchOption.AllDirectories)) { sizes[file] = new FileInfo(file).Length; folderTotal[f]++; }
+            foreach (var file in Directory.EnumerateFiles(roots[f], "*", SearchOption.AllDirectories)) { sizes[file] = new FileInfo(file).Length; folderTotal[f]++; }
         long bytesTotal = sizes.Values.Sum(), bytesDone = 0; int total = sizes.Count, done = 0;
 
         var psi = new ProcessStartInfo(ScanExe)
@@ -225,7 +234,10 @@ public static class LocalAv
             // the defaults silently skip files over 100 MB; allow the largest clamscan accepts and report anything it still cannot scan
             "--max-filesize=2047M", "--max-scansize=4000M", "--max-scantime=3600000", "--alert-exceeds-max=yes",
         }) psi.ArgumentList.Add(a);
-        foreach (var f in folders) psi.ArgumentList.Add(f);
+        var tooBig = sizes.Where(kv => kv.Value > MaxClamBytes).Select(kv => kv.Key).ToList();
+        foreach (var b in tooBig) { psi.ArgumentList.Add("--exclude=" + ExcludeRegex(b)); total--; bytesTotal -= sizes[b]; foreach (var f in folders) if (b.StartsWith(roots[f] + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) folderTotal[f]--; }
+        foreach (var f in folders) psi.ArgumentList.Add(roots[f]);
+        if (tooBig.Count > 0) log($"Over 2 GB, which ClamAV cannot scan on Windows, so Microsoft Defender will scan these afterwards: {string.Join(", ", tooBig.Select(Path.GetFileName))}");
 
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("clamscan could not be started");
         using var reg = ct.Register(() => { try { p.Kill(true); } catch { } });
@@ -236,7 +248,7 @@ public static class LocalAv
             var path = line.Contains(": ") ? line[..line.LastIndexOf(": ", StringComparison.Ordinal)] : line;
             foreach (var f in folders)
             {
-                var root = Path.TrimEndingDirectorySeparator(f);
+                var root = roots[f];
                 if (path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || path.Equals(root, StringComparison.OrdinalIgnoreCase)) return f;
             }
             return null;
@@ -266,7 +278,7 @@ public static class LocalAv
 
         // "Heuristics.Limits.Exceeded.*" and "Heuristics.Encrypted.*" are ClamAV saying it could not look at everything (too deep, too big, locked),
         // not that it found something: they are reported as "not fully checked", never as an infection.
-        static bool Incomplete(string l) => l.Contains("Heuristics.Limits.Exceeded", StringComparison.OrdinalIgnoreCase) || l.Contains("Heuristics.Encrypted", StringComparison.OrdinalIgnoreCase);
+        static bool Incomplete(string l) => l.Contains("Heuristics.Limits.Exceeded", StringComparison.OrdinalIgnoreCase) || l.Contains("Heuristics.Encrypted", StringComparison.OrdinalIgnoreCase) || l.Contains(": DefenderFailed:");
         var found = lines.Where(l => l.EndsWith("FOUND") && !Incomplete(l)).ToList();
         var incomplete = lines.Where(l => l.EndsWith("FOUND") && Incomplete(l)).ToList();
         var errors = lines.Where(l => l.EndsWith("ERROR") || l.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -280,25 +292,46 @@ public static class LocalAv
             foreach (var f in folders) result[f] = new ScanResult(false, true, note);
             return result;
         }
+
+        // files too big for ClamAV on Windows: Microsoft Defender scans them instead
+        var defenderOk = new List<string>();
+        var shownDone = 0;
+        foreach (var b in tooBig)
+        {
+            ct.ThrowIfCancellationRequested();
+            log($"Scanning {Path.GetFileName(b)} ({DirectClient.FormatSize(sizes[b])}) with Microsoft Defender, as it is too big for ClamAV ...");
+            var owner = Owner(b);
+            progress?.Invoke(new ScanProgress(owner ?? "", 0, 0, ++shownDone, tooBig.Count, 0, 0, "Microsoft Defender: " + Path.GetFileName(b)));
+            var r = await LocalDefender.ScanFileAsync(b, ct);
+            if (r.Status == "Clean") defenderOk.Add(b);
+            else if (r.Status == "Infected") found.Add($"{b}: {r.Note} FOUND");
+            else incomplete.Add($"{b}: DefenderFailed:{r.Note.Replace(": ", " - ")} FOUND");
+        }
+
         foreach (var f in folders)
         {
             var mine = found.Where(l => Owner(l) == f).ToList();
             var myErr = errors.Where(l => Owner(l) == f).ToList();
-            if (mine.Count > 0) result[f] = new ScanResult(false, false, string.Join("; ", mine.Take(5).Select(l => l.Replace(f, "").TrimStart('\\'))) + (mine.Count > 5 ? $" (+{mine.Count - 5} more)" : ""));
+            if (mine.Count > 0) result[f] = new ScanResult(false, false, string.Join("; ", mine.Take(5).Select(l => l.Replace(roots[f], "").TrimStart('\\'))) + (mine.Count > 5 ? $" (+{mine.Count - 5} more)" : ""));
             else if (incomplete.Any(l => Owner(l) == f))
             {
                 var l = incomplete.First(l => Owner(l) == f);
                 var sig = l[(l.LastIndexOf(": ", StringComparison.Ordinal) + 2)..].Replace(" FOUND", "");
-                var why = sig.Contains("MaxRecursion") ? "archives inside it are nested deeper than ClamAV's limit"
-                    : sig.Contains("MaxFileSize") || sig.Contains("MaxScanSize") ? "it is bigger than ClamAV's size limit"
+                var why = sig.StartsWith("DefenderFailed:") ? $"it is over the 2 GB ClamAV can scan on Windows, and Microsoft Defender could not scan it ({sig["DefenderFailed:".Length..]})"
+                    : sig.Contains("MaxRecursion") ? "archives inside it are nested deeper than ClamAV's limit"
+                    : sig.Contains("MaxFileSize") || sig.Contains("MaxScanSize") ? "it is bigger than the 2 GB ClamAV can scan on Windows"
                     : sig.Contains("MaxScanTime") ? "ClamAV ran out of time on it"
                     : sig.Contains("MaxFiles") ? "it holds more files than ClamAV's limit"
                     : sig.Contains("Encrypted") ? "it is encrypted or password-protected" : "it hit a ClamAV limit";
-                var shown = l[..l.LastIndexOf(": ", StringComparison.Ordinal)].Replace(f, "").TrimStart('\\');
+                var shown = l[..l.LastIndexOf(": ", StringComparison.Ordinal)].Replace(roots[f], "").TrimStart('\\');
                 result[f] = new ScanResult(false, true, $"Not fully checked: {shown}: {why} ({sig}). ClamAV found no threat in what it could scan; this is not a virus detection.");
             }
             else if (myErr.Count > 0) result[f] = new ScanResult(false, true, "Some files could not be scanned: " + myErr[0]);
-            else result[f] = new ScanResult(true, false, "No threats found");
+            else
+            {
+                var viaDefender = defenderOk.Where(b => Owner(b) == f).Select(Path.GetFileName).ToList();
+                result[f] = new ScanResult(true, false, "No threats found" + (viaDefender.Count > 0 ? $" (over 2 GB, so scanned by Microsoft Defender instead of ClamAV: {string.Join(", ", viaDefender)})" : ""));
+            }
         }
         // errors clamscan did not tie to a folder (or only a count): do not call anything clean on that basis
         if (summaryErrors > 0 && errors.Count(l => Owner(l) is not null) < summaryErrors)
@@ -318,9 +351,12 @@ public static class LocalAv
     {
         var result = new Dictionary<string, FileScan>(StringComparer.OrdinalIgnoreCase);
         var done = 0;
+        // files too big for ClamAV on Windows go to Microsoft Defender instead (below)
+        var big = files.Where(f => { try { return new FileInfo(f).Length > MaxClamBytes; } catch { return false; } }).ToList();
+        var forClam = files.Where(f => !big.Contains(f)).ToList();
         // clamscan takes the files on its command line, which Windows limits to about 32,000 characters: split very long lists
         var chunks = new List<List<string>>(); var cur = new List<string>(); var len = 0;
-        foreach (var f in files) { if (len + f.Length + 3 > 24000 && cur.Count > 0) { chunks.Add(cur); cur = new(); len = 0; } cur.Add(f); len += f.Length + 3; }
+        foreach (var f in forClam) { if (len + f.Length + 3 > 24000 && cur.Count > 0) { chunks.Add(cur); cur = new(); len = 0; } cur.Add(f); len += f.Length + 3; }
         if (cur.Count > 0) chunks.Add(cur);
 
         foreach (var chunk in chunks)
@@ -368,6 +404,14 @@ public static class LocalAv
                 var why = (await errTask).Trim();
                 foreach (var f in chunk.Where(f => !result.ContainsKey(f))) result[f] = new FileScan("NotChecked", "The scan could not finish: " + (why.Length > 200 ? why[..200] : why));
             }
+        }
+        foreach (var b in big)
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Invoke(done, files.Count, "Microsoft Defender: " + Path.GetFileName(b));
+            result[b] = await LocalDefender.ScanFileAsync(b, ct);
+            done++;
+            progress?.Invoke(done, files.Count, Path.GetFileName(b));
         }
         return result;
     }
