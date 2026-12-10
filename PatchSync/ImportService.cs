@@ -81,6 +81,7 @@ public static class ImportService
             var dest = Path.Combine(staging, Guid.NewGuid().ToString("N")[..6]);
             var root = Path.GetFullPath(dest) + Path.DirectorySeparatorChar;
             if (zip.Entries.Sum(e => e.Length) > MaxExtractBytes) throw new InvalidDataException("it would unpack to more than 20 GB");
+            var locked = EncryptedEntries(full);
             foreach (var e in zip.Entries.Where(e => e.FullName.Length > 0 && !e.FullName.EndsWith('/')))
             {
                 ct.ThrowIfCancellationRequested();
@@ -88,6 +89,8 @@ public static class ImportService
                 var target = Path.GetFullPath(Path.Combine(dest, e.FullName));
                 if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
                 { children.Add(new Leaf { Display = shown, Status = "NotChecked", Note = "Unsafe path inside the archive (tries to write outside its folder): not extracted", Scan = false }); continue; }
+                if (locked.Contains(e.FullName))
+                { children.Add(new Leaf { Display = shown, Status = "NotChecked", Note = "Password-protected: it cannot be opened or checked without the password", Scan = false }); continue; }
                 try
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -109,6 +112,47 @@ public static class ImportService
             containers.Add((display, new List<Leaf> { whole }));
             whole.ExtractFailure = "Could not be extracted (" + ex.Message + ")";
         }
+    }
+
+    /// <summary>Names of the entries a zip marks as encrypted (general-purpose flag bit 0), read from its central directory.
+    /// .NET cannot decrypt, and for an encrypted entry that is stored uncompressed it hands back the scrambled bytes without complaint.</summary>
+    internal static HashSet<string> EncryptedEntries(string zipPath)
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            using var fs = File.OpenRead(zipPath);
+            var tail = (int)Math.Min(fs.Length, 65557);
+            var buf = new byte[tail]; fs.Seek(-tail, SeekOrigin.End); fs.ReadExactly(buf);
+            int eocd = -1;
+            for (int i = tail - 22; i >= 0; i--) if (buf[i] == 0x50 && buf[i + 1] == 0x4b && buf[i + 2] == 5 && buf[i + 3] == 6) { eocd = i; break; }
+            if (eocd < 0) return found;
+            long count = BitConverter.ToUInt16(buf, eocd + 10), cdSize = BitConverter.ToUInt32(buf, eocd + 12), cdOff = BitConverter.ToUInt32(buf, eocd + 16);
+            if ((count == 0xFFFF || cdOff == 0xFFFFFFFF || cdSize == 0xFFFFFFFF) && eocd >= 20)
+            {
+                long loc = fs.Length - tail + eocd - 20;
+                var l = new byte[20]; fs.Seek(loc, SeekOrigin.Begin); fs.ReadExactly(l);
+                if (BitConverter.ToUInt32(l, 0) == 0x07064b50)
+                {
+                    var z = new byte[56]; fs.Seek(BitConverter.ToInt64(l, 8), SeekOrigin.Begin); fs.ReadExactly(z);
+                    if (BitConverter.ToUInt32(z, 0) == 0x06064b50) { count = BitConverter.ToInt64(z, 32); cdSize = BitConverter.ToInt64(z, 40); cdOff = BitConverter.ToInt64(z, 48); }
+                }
+            }
+            if (cdSize <= 0 || cdSize > 512L * 1024 * 1024) return found;
+            var cd = new byte[cdSize]; fs.Seek(cdOff, SeekOrigin.Begin); fs.ReadExactly(cd);
+            int p = 0;
+            while (p + 46 <= cd.Length && BitConverter.ToUInt32(cd, p) == 0x02014b50)
+            {
+                int flags = BitConverter.ToUInt16(cd, p + 8), nl = BitConverter.ToUInt16(cd, p + 28), xl = BitConverter.ToUInt16(cd, p + 30), cl = BitConverter.ToUInt16(cd, p + 32);
+                if ((flags & 1) != 0)
+                {
+                    found.Add(System.Text.Encoding.UTF8.GetString(cd, p + 46, nl));   // the same decoding ZipArchive uses for entry names
+                }
+                p += 46 + nl + xl + cl;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException) { }
+        return found;
     }
 
     static string Size(long b) => b < 1024 ? $"{b} B" : DirectClient.FormatSize(b);

@@ -172,3 +172,7 @@ On first launch a downloaded copy offers to install itself: for the current user
 - **File imports** tab on the air-gapped PC: import files, compressed folders or a folder from a USB stick, enter your name and what they are for, and PatchSync scans them with ClamAV. A .zip is opened and each file inside is checked; each import is one row with every file listed in its notes (open them full screen). Files that could not be checked carry a warning and the reason.
 - The import log is **permanent**: encrypted, one file per month (earlier months can be opened read-only), chained so edits, removals or a missing month are detected, with a monthly seal to record off the PC. It survives upgrades and has no delete.
 - The repository scan now shows progress (percentage, files, bytes, time) and no longer asks ClamAV for a file-size limit it does not support.
+
+## What's new in 1.8.1
+
+- **File imports:** a password-protected file inside a .zip that was stored without compression could be unpacked as scrambled data and shown as Clean. PatchSync now reads each file's encrypted flag first, so every password-protected file is reported as Not checked with a warning, and the import result is Warning.
